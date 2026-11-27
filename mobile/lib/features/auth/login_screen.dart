@@ -65,7 +65,7 @@ class _LoginScreenState extends State<LoginScreen> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    Image.asset('assets/brand/logo_512.png', height: 120),
+                    Image.asset('assets/brand/logo_512.png', height: 120, errorBuilder: (_, __, ___) => const Icon(Icons.factory_outlined, size: 96)),
                     const SizedBox(height: 16),
                     Text(AppStrings.get('tagline', locale),
                         textAlign: TextAlign.center,

@@ -57,7 +57,7 @@ class _HomeScreenState extends State<HomeScreen> {
     return Scaffold(
       appBar: AppBar(
         title: Row(children: [
-          Image.asset('assets/brand/logo_512.png', height: 28),
+          Image.asset('assets/brand/logo_512.png', height: 28, errorBuilder: (_, __, ___) => const Icon(Icons.factory, color: Colors.white)),
           const SizedBox(width: 8),
           Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
             Text(AppStrings.get('appName', locale),
