@@ -2,6 +2,17 @@ import 'package:flutter/material.dart';
 import 'app_colors.dart';
 
 abstract class AppTheme {
+  /// Card decoration used by list tiles — keeps a single visual language without
+  /// depending on CardTheme/CardThemeData (renamed across Flutter releases).
+  static BoxDecoration cardDecoration(BuildContext context) {
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    return BoxDecoration(
+      color: dark ? AppColors.darkSurface : AppColors.lightSurface,
+      borderRadius: BorderRadius.circular(16),
+      border: Border.all(color: dark ? AppColors.darkBorder : AppColors.lightBorder),
+    );
+  }
+
   static ThemeData light() => _base(
         brightness: Brightness.light,
         scaffold: AppColors.lightBg,
@@ -47,14 +58,6 @@ abstract class AppTheme {
         foregroundColor: Colors.white,
         centerTitle: false,
       ),
-      cardTheme: CardThemeData(
-        color: surface,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(16),
-          side: BorderSide(color: border),
-        ),
-        elevation: 0,
-      ),
       inputDecorationTheme: InputDecorationTheme(
         border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
         focusedBorder: OutlineInputBorder(
@@ -71,7 +74,6 @@ abstract class AppTheme {
         backgroundColor: AppColors.navy,
         contentTextStyle: const TextStyle(color: Colors.white, fontWeight: FontWeight.w600),
       ),
-      dialogTheme: DialogThemeData(backgroundColor: surface),
       dividerTheme: DividerThemeData(color: border, thickness: 1),
       elevatedButtonTheme: ElevatedButtonThemeData(
         style: ElevatedButton.styleFrom(

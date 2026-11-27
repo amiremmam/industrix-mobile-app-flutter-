@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import '../../core/api/api_client.dart';
 import '../../core/api/repositories.dart';
 import '../../core/l10n/app_strings.dart';
+import '../../core/theme/app_theme.dart';
 import '../../core/util/formatting.dart';
 
 class OrdersScreen extends StatefulWidget {
@@ -51,8 +52,9 @@ class _OrdersScreenState extends State<OrdersScreen> {
               final o = items[i] as Map<String, dynamic>;
               final status = (o['status'] ?? '').toString();
               final color = statusColor(status, Theme.of(context).brightness);
-              return Card(
+              return Container(
                 margin: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                decoration: AppTheme.cardDecoration(context),
                 child: ListTile(
                   title: Text(
                     '#${o['id']} · ${money(o['grand_total'], (o['currency'] ?? 'EGP').toString())}',

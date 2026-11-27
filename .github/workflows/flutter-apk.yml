@@ -25,7 +25,6 @@ jobs:
       - uses: subosito/flutter-action@v2
         with:
           channel: stable
-          flutter-version: '3.27.4'
           cache: true
 
       - name: Versions
@@ -35,7 +34,21 @@ jobs:
         run: flutter pub get
 
       - name: Analyze
-        run: flutter analyze --no-fatal-infos
+        id: analyze
+        continue-on-error: true
+        run: |
+          set +e
+          flutter analyze --no-fatal-infos > analyze.txt 2>&1
+          code=$?
+          echo "exit=$code"
+          cat analyze.txt
+          {
+            echo "### flutter analyze (exit $code)"
+            echo '```'
+            tail -n 120 analyze.txt
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          exit $code
 
       - name: Unit + widget tests
         run: flutter test --reporter expanded

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import '../../core/api/api_client.dart';
 import '../../core/api/repositories.dart';
 import '../../core/l10n/app_strings.dart';
+import '../../core/theme/app_theme.dart';
 import '../../core/util/formatting.dart';
 
 class CatalogScreen extends StatefulWidget {
@@ -86,8 +87,9 @@ class _CatalogScreenState extends State<CatalogScreen> {
                     itemCount: items.length,
                     itemBuilder: (context, i) {
                       final p = items[i] as Map<String, dynamic>;
-                      return Card(
+                      return Container(
                         margin: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                        decoration: AppTheme.cardDecoration(context),
                         child: ListTile(
                           title: Text(locale.languageCode == 'en'
                               ? (p['name_en'] ?? p['name_ar'] ?? '')
