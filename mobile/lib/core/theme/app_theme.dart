@@ -57,9 +57,22 @@ abstract class AppTheme {
       ),
       inputDecorationTheme: InputDecorationTheme(
         border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+        focusedBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(12),
+          borderSide: const BorderSide(color: AppColors.blue, width: 2),
+        ),
         filled: true,
         fillColor: surface,
+        hintStyle: TextStyle(color: text2),
+        labelStyle: TextStyle(color: text2),
       ),
+      snackBarTheme: SnackBarThemeData(
+        behavior: SnackBarBehavior.floating,
+        backgroundColor: AppColors.navy,
+        contentTextStyle: const TextStyle(color: Colors.white, fontWeight: FontWeight.w600),
+      ),
+      dialogTheme: DialogThemeData(backgroundColor: surface),
+      dividerTheme: DividerThemeData(color: border, thickness: 1),
       elevatedButtonTheme: ElevatedButtonThemeData(
         style: ElevatedButton.styleFrom(
           backgroundColor: AppColors.blue,

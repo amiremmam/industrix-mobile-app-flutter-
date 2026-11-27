@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import '../../core/api/api_client.dart';
 import '../../core/l10n/app_strings.dart';
 import '../auth/login_screen.dart';
 import '../catalog/catalog_screen.dart';
@@ -8,14 +9,21 @@ import '../profile/profile_screen.dart';
 import '../rfq/rfq_screen.dart';
 
 class HomeScreen extends StatefulWidget {
-  const HomeScreen({super.key, required this.onToggleTheme, required this.onToggleLang});
-  final VoidCallback onToggleTheme;
-  final VoidCallback onToggleLang;
+  const HomeScreen({
+    super.key,
+    required this.onThemeChanged,
+    required this.onLocaleChanged,
+    this.api,
+  });
+  final ValueChanged<ThemeMode> onThemeChanged;
+  final ValueChanged<String> onLocaleChanged;
+  final ApiClient? api;
   @override
   State<HomeScreen> createState() => _HomeScreenState();
 }
 
 class _HomeScreenState extends State<HomeScreen> {
+  late final ApiClient _api = widget.api ?? ApiClient();
   int _index = 0;
   bool? _loggedIn;
 
@@ -27,7 +35,7 @@ class _HomeScreenState extends State<HomeScreen> {
 
   Future<void> _checkAuth() async {
     final prefs = await SharedPreferences.getInstance();
-    if (mounted) setState(() => _loggedIn = prefs.getString('ix_token') != null);
+    if (mounted) setState(() => _loggedIn = (prefs.getString('ix_token') ?? '').isNotEmpty);
   }
 
   Future<void> _logout() async {
@@ -44,39 +52,53 @@ class _HomeScreenState extends State<HomeScreen> {
       return Scaffold(body: Center(child: Text(AppStrings.get('loading', locale))));
     }
     if (_loggedIn == false) {
-      return LoginScreen(
-        onLoggedIn: () => setState(() => _loggedIn = true),
-      );
+      return LoginScreen(api: _api, onLoggedIn: () => setState(() => _loggedIn = true));
     }
-    final pages = [
-      CatalogScreen(),
-      const RfqScreen(),
-      const OrdersScreen(),
-      ProfileScreen(onToggleTheme: widget.onToggleTheme, onToggleLang: widget.onToggleLang, onLogout: _logout),
-    ];
     return Scaffold(
       appBar: AppBar(
-        title: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(AppStrings.get('appName', locale), style: const TextStyle(fontWeight: FontWeight.w900)),
-            Text(AppStrings.get('tagline', locale), style: const TextStyle(fontSize: 11, color: Color(0xFF9DB8D9))),
-          ],
-        ),
+        title: Row(children: [
+          Image.asset('assets/brand/logo_512.png', height: 28),
+          const SizedBox(width: 8),
+          Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+            Text(AppStrings.get('appName', locale),
+                style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 16, letterSpacing: 0.5)),
+            Text(AppStrings.get('tagline', locale),
+                style: const TextStyle(fontSize: 10, color: Color(0xFFBFD4EE), fontWeight: FontWeight.w500)),
+          ]),
+        ]),
         actions: [
-          IconButton(icon: const Icon(Icons.brightness_6), onPressed: widget.onToggleTheme),
-          IconButton(icon: const Icon(Icons.language), onPressed: widget.onToggleLang),
+          IconButton(
+            tooltip: AppStrings.get('theme', locale),
+            icon: const Icon(Icons.brightness_6),
+            onPressed: () {
+              final dark = Theme.of(context).brightness == Brightness.dark;
+              widget.onThemeChanged(dark ? ThemeMode.light : ThemeMode.dark);
+            },
+          ),
         ],
       ),
-      body: IndexedStack(index: _index, children: pages),
+      body: IndexedStack(
+        index: _index,
+        children: [
+          CatalogScreen(api: _api),
+          RfqScreen(api: _api),
+          OrdersScreen(api: _api),
+          ProfileScreen(
+            api: _api,
+            onThemeChanged: widget.onThemeChanged,
+            onLocaleChanged: widget.onLocaleChanged,
+            onLogout: _logout,
+          ),
+        ],
+      ),
       bottomNavigationBar: NavigationBar(
         selectedIndex: _index,
         onDestinationSelected: (i) => setState(() => _index = i),
         destinations: [
-          NavigationDestination(icon: const Icon(Icons.home), label: AppStrings.get('home', locale)),
-          NavigationDestination(icon: const Icon(Icons.request_quote), label: AppStrings.get('rfqs', locale)),
-          NavigationDestination(icon: const Icon(Icons.receipt_long), label: AppStrings.get('orders', locale)),
-          NavigationDestination(icon: const Icon(Icons.person), label: AppStrings.get('profile', locale)),
+          NavigationDestination(icon: const Icon(Icons.storefront_outlined), selectedIcon: const Icon(Icons.storefront), label: AppStrings.get('catalog', locale)),
+          NavigationDestination(icon: const Icon(Icons.request_quote_outlined), selectedIcon: const Icon(Icons.request_quote), label: AppStrings.get('rfqs', locale)),
+          NavigationDestination(icon: const Icon(Icons.receipt_long_outlined), selectedIcon: const Icon(Icons.receipt_long), label: AppStrings.get('orders', locale)),
+          NavigationDestination(icon: const Icon(Icons.person_outline), selectedIcon: const Icon(Icons.person), label: AppStrings.get('profile', locale)),
         ],
       ),
     );

@@ -5,3 +5,9 @@ backend/*.db
 .DS_Store
 mobile/.dart_tool/
 mobile/build/
+mobile/.flutter-plugins
+mobile/.flutter-plugins-dependencies
+mobile/android/local.properties
+mobile/android/.gradle/
+mobile/android/app/.cxx/
+mobile/artifacts/

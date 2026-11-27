@@ -2,97 +2,331 @@ import 'package:flutter/material.dart';
 import '../../core/api/api_client.dart';
 import '../../core/api/repositories.dart';
 import '../../core/l10n/app_strings.dart';
+import '../../core/util/formatting.dart';
 
 class RfqScreen extends StatefulWidget {
-  const RfqScreen({super.key});
+  const RfqScreen({super.key, this.api});
+  final ApiClient? api;
   @override
   State<RfqScreen> createState() => _RfqScreenState();
 }
 
 class _RfqScreenState extends State<RfqScreen> {
-  late final TradingRepository _repo = TradingRepository(ApiClient());
-  late Future<List<dynamic>> _future;
+  late final ApiClient _api = widget.api ?? ApiClient();
+  late final TradingRepository _repo = TradingRepository(_api);
+  Future<Paged>? _future;
+  bool _creating = false;
 
   @override
   void initState() {
     super.initState();
-    _future = _repo.rfqs();
+    _reload();
   }
 
-  Future<void> _create() async {
-    final locale = Localizations.localeOf(context);
-    final companyId = TextEditingController();
-    final title = TextEditingController();
-    final items = TextEditingController();
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (_) => AlertDialog(
-        title: Text(AppStrings.get('createRfq', locale)),
-        content: SingleChildScrollView(
-          child: Column(mainAxisSize: MainAxisSize.min, children: [
-            TextField(controller: companyId, keyboardType: TextInputType.number, decoration: InputDecoration(labelText: AppStrings.get('companyId', locale))),
-            TextField(controller: title, decoration: InputDecoration(labelText: AppStrings.get('title', locale))),
-            TextField(controller: items, maxLines: 3, decoration: InputDecoration(labelText: AppStrings.get('itemsHint', locale))),
-          ]),
-        ),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('✕')),
-          ElevatedButton(
-            onPressed: () => Navigator.pop(context, true),
-            child: Text(AppStrings.get('create', locale)),
-          ),
-        ],
-      ),
-    );
-    if (ok != true) return;
-    try {
-      final parsed = items.text.split('\n').where((l) => l.trim().isNotEmpty).map((line) {
-        final parts = line.split(';');
-        return {'description': parts[0].trim(), 'qty': parts.length > 1 ? (num.tryParse(parts[1].trim()) ?? 1) : 1};
-      }).toList();
-      await _repo.createRfq({
-        'buyer_company_id': int.tryParse(companyId.text.trim()) ?? 0,
-        'title': title.text.trim(),
-        'items': parsed,
-      });
-      setState(() => _future = _repo.rfqs());
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(AppStrings.get('saved', locale))));
-    } catch (e) {
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.toString())));
-    }
-  }
+  void _reload() => setState(() => _future = _repo.rfqs());
 
   @override
   Widget build(BuildContext context) {
     final locale = Localizations.localeOf(context);
     return Scaffold(
+      backgroundColor: Colors.transparent,
       floatingActionButton: FloatingActionButton.extended(
-        onPressed: _create,
+        onPressed: _creating ? null : _openCreate,
         icon: const Icon(Icons.add),
         label: Text(AppStrings.get('createRfq', locale)),
       ),
-      body: FutureBuilder<List<dynamic>>(
+      body: FutureBuilder<Paged>(
         future: _future,
         builder: (context, snap) {
-          if (snap.connectionState == ConnectionState.waiting) return Center(child: Text(AppStrings.get('loading', locale)));
-          if (snap.hasError) return Center(child: Text(AppStrings.get('offline', locale)));
-          final items = snap.data ?? [];
-          if (items.isEmpty) return Center(child: Text(AppStrings.get('noResults', locale)));
+          if (snap.connectionState == ConnectionState.waiting) {
+            return Center(child: Text(AppStrings.get('loading', locale)));
+          }
+          if (snap.hasError) return _error(AppStrings.get('offline', locale));
+          final items = snap.data?.items ?? const [];
+          if (items.isEmpty) return Center(child: Text(AppStrings.get('noRfqs', locale)));
           return ListView.builder(
+            padding: const EdgeInsets.only(bottom: 88),
             itemCount: items.length,
             itemBuilder: (context, i) {
               final r = items[i] as Map<String, dynamic>;
+              final status = (r['status'] ?? '').toString();
               return Card(
                 margin: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
                 child: ListTile(
-                  title: Text(r['title']?.toString() ?? '', style: const TextStyle(fontWeight: FontWeight.w800)),
-                  subtitle: Text('${r['status'] ?? ''} · ${r['type'] ?? ''}'),
+                  leading: CircleAvatar(
+                    backgroundColor: statusColor(status, Theme.of(context).brightness).withValues(alpha: 0.15),
+                    child: Icon(Icons.request_quote, color: statusColor(status, Theme.of(context).brightness)),
+                  ),
+                  title: Text((r['title'] ?? '').toString(), style: const TextStyle(fontWeight: FontWeight.w800)),
+                  subtitle: Text('#${r['id']} · $status · ${r['quotes_count'] ?? 0} ${AppStrings.get('quotesCount', locale)}'),
+                  trailing: r['needed_by'] != null ? Text(r['needed_by'].toString().split(' ').first) : null,
+                  onTap: () => _openDetail(r['id'] as int),
                 ),
               );
             },
           );
         },
       ),
+    );
+  }
+
+  Widget _error(String msg) => Center(
+        child: Padding(
+          padding: const EdgeInsets.all(24),
+          child: Column(mainAxisSize: MainAxisSize.min, children: [
+            Text(msg, textAlign: TextAlign.center),
+            const SizedBox(height: 12),
+            ElevatedButton(onPressed: _reload, child: const Text('↻')),
+          ]),
+        ),
+      );
+
+  Future<void> _openCreate() async {
+    final locale = Localizations.localeOf(context);
+    setState(() => _creating = true);
+    try {
+      final companies = (await CatalogRepository(_api).companies()).items;
+      if (!mounted) return;
+      if (companies.isEmpty) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(AppStrings.get('needCompany', locale))),
+        );
+        return;
+      }
+      await showModalBottomSheet<void>(
+        context: context,
+        isScrollControlled: true,
+        builder: (_) => Padding(
+          padding: EdgeInsets.only(bottom: MediaQuery.of(context).viewInsets.bottom),
+          child: _CreateRfqForm(
+            api: _api,
+            companies: companies.cast<Map<String, dynamic>>(),
+            onCreated: _reload,
+          ),
+        ),
+      );
+    } catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.toString())));
+    } finally {
+      if (mounted) setState(() => _creating = false);
+    }
+  }
+
+  Future<void> _openDetail(int id) async {
+    try {
+      final rfq = await _repo.rfq(id);
+      if (!mounted) return;
+      await showModalBottomSheet<void>(
+        context: context,
+        isScrollControlled: true,
+        builder: (_) => DraggableScrollableSheet(
+          expand: false,
+          initialChildSize: 0.75,
+          builder: (ctx, scroll) {
+            final locale = Localizations.localeOf(ctx);
+            final items = (rfq['items'] as List?) ?? const [];
+            final quotes = (rfq['quotes'] as List?) ?? const [];
+            return ListView(
+              controller: scroll,
+              padding: const EdgeInsets.all(20),
+              children: [
+                Text((rfq['title'] ?? '').toString(), style: Theme.of(ctx).textTheme.headlineSmall),
+                const SizedBox(height: 6),
+                Text('#${rfq['id']} · ${rfq['status']} · ${rfq['type'] ?? ''}',
+                    style: Theme.of(ctx).textTheme.bodySmall),
+                const Divider(height: 28),
+                Text(AppStrings.get('items', locale), style: Theme.of(ctx).textTheme.titleMedium),
+                ...items.map((it) {
+                  final m = it as Map<String, dynamic>;
+                  return ListTile(
+                    contentPadding: EdgeInsets.zero,
+                    title: Text((m['description'] ?? m['name'] ?? '').toString()),
+                    trailing: Text('×${qty(m['qty'])}'),
+                  );
+                }),
+                const Divider(height: 28),
+                Text('${AppStrings.get('compare', locale)} (${quotes.length})',
+                    style: Theme.of(ctx).textTheme.titleMedium),
+                if (quotes.isEmpty)
+                  Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 12),
+                    child: Text(AppStrings.get('noQuotes', locale), style: Theme.of(ctx).textTheme.bodySmall),
+                  ),
+                ...quotes.map((q) {
+                  final m = q as Map<String, dynamic>;
+                  return Card(
+                    child: Padding(
+                      padding: const EdgeInsets.all(12),
+                      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                        Row(children: [
+                          Expanded(child: Text((m['supplier_ar'] ?? m['supplier'] ?? '').toString(),
+                              style: const TextStyle(fontWeight: FontWeight.w800))),
+                          Text(money(m['grand_total'], (m['currency'] ?? 'EGP').toString()),
+                              style: const TextStyle(fontWeight: FontWeight.w800)),
+                        ]),
+                        const SizedBox(height: 8),
+                        Wrap(spacing: 12, children: [
+                          _kv(AppStrings.get('net', locale), money(m['net_total'], '')),
+                          _kv(AppStrings.get('vat', locale), money(m['vat_total'], '')),
+                          _kv(AppStrings.get('shipping', locale), money(m['shipping_total'], '')),
+                          _kv(AppStrings.get('servicesC', locale), money(m['services_total'], '')),
+                        ]),
+                        const SizedBox(height: 4),
+                        Text('${AppStrings.get('delivery', locale)}: ${m['delivery_days'] ?? '-'} '
+                            '${AppStrings.get('days', locale)}',
+                            style: Theme.of(ctx).textTheme.bodySmall),
+                      ]),
+                    ),
+                  );
+                }),
+              ],
+            );
+          },
+        ),
+      );
+    } catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.toString())));
+    }
+  }
+
+  Widget _kv(String k, String v) => Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(k, style: const TextStyle(fontSize: 11)),
+          Text(v, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13)),
+        ],
+      );
+}
+
+class _CreateRfqForm extends StatefulWidget {
+  const _CreateRfqForm({required this.api, required this.companies, required this.onCreated});
+  final ApiClient api;
+  final List<Map<String, dynamic>> companies;
+  final VoidCallback onCreated;
+  @override
+  State<_CreateRfqForm> createState() => _CreateRfqFormState();
+}
+
+class _CreateRfqFormState extends State<_CreateRfqForm> {
+  final _title = TextEditingController();
+  final _desc = TextEditingController();
+  final List<Map<String, dynamic>> _lines = [
+    {'description': '', 'qty': 1.0}
+  ];
+  late int _companyId = (widget.companies.first['id'] as num).toInt();
+  bool _busy = false;
+
+  @override
+  void dispose() {
+    _title.dispose();
+    _desc.dispose();
+    super.dispose();
+  }
+
+  Future<void> _submit() async {
+    final locale = Localizations.localeOf(context);
+    final lines = _lines
+        .where((l) => (l['description'] ?? '').toString().trim().isNotEmpty)
+        .map((l) => {'description': l['description'].toString().trim(), 'qty': l['qty']})
+        .toList();
+    if (_title.text.trim().isEmpty || lines.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(AppStrings.get('required', locale))),
+      );
+      return;
+    }
+    setState(() => _busy = true);
+    try {
+      await TradingRepository(widget.api).createRfq({
+        'buyer_company_id': _companyId,
+        'title': _title.text.trim(),
+        if (_desc.text.trim().isNotEmpty) 'description': _desc.text.trim(),
+        'items': lines,
+      });
+      if (!mounted) return;
+      Navigator.pop(context);
+      widget.onCreated();
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(AppStrings.get('created', locale))),
+      );
+    } catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.toString())));
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final locale = Localizations.localeOf(context);
+    return SingleChildScrollView(
+      padding: const EdgeInsets.all(20),
+      child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Text(AppStrings.get('createRfq', locale), style: Theme.of(context).textTheme.headlineSmall),
+        const SizedBox(height: 16),
+        DropdownButtonFormField<int>(
+          initialValue: _companyId,
+          decoration: InputDecoration(labelText: AppStrings.get('buyerCompany', locale)),
+          items: widget.companies
+              .map((c) => DropdownMenuItem<int>(
+                    value: (c['id'] as num).toInt(),
+                    child: Text((c['name_ar'] ?? '').toString()),
+                  ))
+              .toList(),
+          onChanged: (v) => setState(() => _companyId = v ?? _companyId),
+        ),
+        const SizedBox(height: 12),
+        TextField(controller: _title, decoration: InputDecoration(labelText: AppStrings.get('title', locale))),
+        const SizedBox(height: 12),
+        TextField(
+          controller: _desc,
+          maxLines: 2,
+          decoration: InputDecoration(labelText: AppStrings.get('description', locale)),
+        ),
+        const SizedBox(height: 16),
+        Text(AppStrings.get('items', locale), style: Theme.of(context).textTheme.titleMedium),
+        ...List.generate(_lines.length, (i) => Padding(
+              padding: const EdgeInsets.symmetric(vertical: 6),
+              child: Row(children: [
+                Expanded(
+                  flex: 3,
+                  child: TextFormField(
+                    initialValue: _lines[i]['description'] as String,
+                    decoration: InputDecoration(labelText: AppStrings.get('description', locale)),
+                    onChanged: (v) => _lines[i]['description'] = v,
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: TextFormField(
+                    initialValue: '1',
+                    keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                    decoration: InputDecoration(labelText: AppStrings.get('qty', locale)),
+                    onChanged: (v) => _lines[i]['qty'] = num.tryParse(v) ?? 1,
+                  ),
+                ),
+                IconButton(
+                  onPressed: _lines.length == 1 ? null : () => setState(() => _lines.removeAt(i)),
+                  icon: const Icon(Icons.remove_circle_outline),
+                ),
+              ]),
+            )),
+        TextButton.icon(
+          onPressed: () => setState(() => _lines.add({'description': '', 'qty': 1.0})),
+          icon: const Icon(Icons.add),
+          label: Text(AppStrings.get('addItem', locale)),
+        ),
+        const SizedBox(height: 12),
+        SizedBox(
+          width: double.infinity,
+          child: ElevatedButton(
+            onPressed: _busy ? null : _submit,
+            child: _busy
+                ? const SizedBox(height: 18, width: 18, child: CircularProgressIndicator(strokeWidth: 2))
+                : Text(AppStrings.get('create', locale)),
+          ),
+        ),
+      ]),
     );
   }
 }

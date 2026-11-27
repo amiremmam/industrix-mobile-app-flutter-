@@ -107,7 +107,9 @@ router.get('/rfqs', authRequired, (req, res) => {
   if (!isAdmin && mine.length) { where += ' AND (r.buyer_company_id IN (' + mine.map(() => '?').join(',') + ') OR r.id IN (SELECT rfq_id FROM rfq_recipients WHERE company_id IN (' + mine.map(() => '?').join(',') + ')))'; params.push(...mine, ...mine); }
   if (req.query.status) { where += ' AND r.status = ?'; params.push(req.query.status); }
   const total = query(`SELECT COUNT(*) AS c FROM rfqs r WHERE ${where}`, params)[0].c;
-  const rows = query(`SELECT r.*, c.name_ar AS buyer_ar FROM rfqs r JOIN companies c ON c.id=r.buyer_company_id WHERE ${where} ORDER BY r.id DESC LIMIT ? OFFSET ?`, [...params, limit, (page - 1) * limit]);
+  const rows = query(`SELECT r.*, c.name_ar AS buyer_ar,
+      (SELECT COUNT(*) FROM quotes q WHERE q.rfq_id = r.id) AS quotes_count
+    FROM rfqs r JOIN companies c ON c.id=r.buyer_company_id WHERE ${where} ORDER BY r.id DESC LIMIT ? OFFSET ?`, [...params, limit, (page - 1) * limit]);
   paged(res, rows, total, page, limit);
 });
 router.get('/rfqs/:id', authRequired, (req, res, next) => {
@@ -116,8 +118,14 @@ router.get('/rfqs/:id', authRequired, (req, res, next) => {
     if (!r) throw notFound('RFQ');
     const items = query('SELECT * FROM rfq_items WHERE rfq_id = ?', [r.id]);
     const recipients = query('SELECT * FROM rfq_recipients WHERE rfq_id = ?', [r.id]);
-    const quotes = query('SELECT * FROM quotes WHERE rfq_id = ?', [r.id]);
-    res.json({ data: { ...r, items, recipients, quotes } });
+    const supplierName = (cid) => (get('SELECT name_ar FROM companies WHERE id = ?', [cid]) || {}).name_ar;
+    const quotes = query('SELECT * FROM quotes WHERE rfq_id = ?', [r.id])
+      .map(q => {
+        const t = quoteTotals(q.id);
+        return { ...q, supplier_ar: supplierName(q.supplier_company_id), currency: t.lines.length ? t.lines[0].currency : 'EGP',
+          net_total: t.net, vat_total: t.vat, shipping_total: t.shipping, services_total: t.services, grand_total: t.grand };
+      });
+    res.json({ data: { ...r, items, recipients, quotes, quotes_count: quotes.length } });
   } catch (e) { next(e); }
 });
 router.patch('/rfqs/:id/status', authRequired, (req, res, next) => {
@@ -303,6 +311,12 @@ router.get('/notifications', authRequired, (req, res) => {
   const total = query('SELECT COUNT(*) AS c FROM notifications WHERE user_id = ?', [req.user.id])[0].c;
   const rows = query('SELECT * FROM notifications WHERE user_id = ? ORDER BY id DESC LIMIT ? OFFSET ?', [req.user.id, limit, (page - 1) * limit]);
   paged(res, rows, total, page, limit);
+});
+router.patch('/notifications/read-all', authRequired, (req, res, next) => {
+  try {
+    const { changes } = run('UPDATE notifications SET is_read = 1 WHERE user_id = ? AND is_read = 0', [req.user.id]);
+    res.json({ data: { updated: changes } });
+  } catch (e) { next(e); }
 });
 router.patch('/notifications/:id/read', authRequired, (req, res, next) => {
   try {

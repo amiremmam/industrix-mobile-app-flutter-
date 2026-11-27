@@ -1,21 +1,132 @@
 import 'package:flutter/material.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import '../../core/api/api_client.dart';
+import '../../core/api/repositories.dart';
 import '../../core/l10n/app_strings.dart';
 
-class ProfileScreen extends StatelessWidget {
-  const ProfileScreen({super.key, required this.onToggleTheme, required this.onToggleLang, required this.onLogout});
-  final VoidCallback onToggleTheme;
-  final VoidCallback onToggleLang;
+class ProfileScreen extends StatefulWidget {
+  const ProfileScreen({
+    super.key,
+    required this.api,
+    required this.onThemeChanged,
+    required this.onLocaleChanged,
+    required this.onLogout,
+  });
+  final ApiClient api;
+  final ValueChanged<ThemeMode> onThemeChanged;
+  final ValueChanged<String> onLocaleChanged;
   final VoidCallback onLogout;
+  @override
+  State<ProfileScreen> createState() => _ProfileScreenState();
+}
+
+class _ProfileScreenState extends State<ProfileScreen> {
+  Map<String, dynamic>? _me;
+  String? _error;
+  ThemeMode _mode = ThemeMode.system;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    final prefs = await SharedPreferences.getInstance();
+    final stored = prefs.getString('ix_theme') ?? 'system';
+    setState(() {
+      _mode = switch (stored) {
+        'light' => ThemeMode.light,
+        'dark' => ThemeMode.dark,
+        _ => ThemeMode.system,
+      };
+    });
+    try {
+      final me = await AuthRepository(widget.api).me();
+      if (mounted) setState(() => _me = me);
+    } catch (e) {
+      if (mounted) setState(() => _error = e.toString());
+    }
+  }
+
+  Future<void> _setTheme(ThemeMode mode) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString('ix_theme', mode.name);
+    setState(() => _mode = mode);
+    widget.onThemeChanged(mode);
+  }
 
   @override
   Widget build(BuildContext context) {
     final locale = Localizations.localeOf(context);
+    final theme = Theme.of(context);
     return ListView(
       padding: const EdgeInsets.all(16),
       children: [
-        ListTile(leading: const Icon(Icons.brightness_6), title: Text(AppStrings.get('profile', locale)), onTap: onToggleTheme),
-        ListTile(leading: const Icon(Icons.language), title: Text(AppStrings.get('tagline', locale)), onTap: onToggleLang),
-        ListTile(leading: const Icon(Icons.logout), title: Text(AppStrings.get('logout', locale)), onTap: onLogout),
+        Card(
+          child: ListTile(
+            leading: const CircleAvatar(child: Icon(Icons.person)),
+            title: Text((_me?['full_name'] ?? '—').toString(),
+                style: const TextStyle(fontWeight: FontWeight.w800)),
+            subtitle: Text('${_me?['email'] ?? _me?['phone'] ?? ''}\n'
+                '${AppStrings.get('roles', locale)}: ${((_me?['roles'] as List?) ?? const []).join(', ')}'),
+            isThreeLine: true,
+          ),
+        ),
+        if (_error != null)
+          Card(
+            child: ListTile(
+              leading: const Icon(Icons.error_outline),
+              title: Text(AppStrings.get('offline', locale)),
+              subtitle: Text(_error!, maxLines: 2, overflow: TextOverflow.ellipsis),
+            ),
+          ),
+        const SizedBox(height: 12),
+        Text(AppStrings.get('myCompanies', locale), style: theme.textTheme.titleMedium),
+        ...((( _me?['companies'] as List?) ?? const []).map((c) {
+          final m = c as Map<String, dynamic>;
+          return Card(
+            child: ListTile(
+              leading: const Icon(Icons.apartment),
+              title: Text((m['name_ar'] ?? '').toString()),
+              subtitle: Text('${m['type'] ?? ''} · ${m['verification_status'] ?? ''}'),
+            ),
+          );
+        })),
+        const SizedBox(height: 16),
+        Text(AppStrings.get('theme', locale), style: theme.textTheme.titleMedium),
+        const SizedBox(height: 8),
+        SegmentedButton<ThemeMode>(
+          segments: [
+            ButtonSegment(value: ThemeMode.system, label: Text(AppStrings.get('themeSystem', locale))),
+            ButtonSegment(value: ThemeMode.light, label: Text(AppStrings.get('themeLight', locale))),
+            ButtonSegment(value: ThemeMode.dark, label: Text(AppStrings.get('themeDark', locale))),
+          ],
+          selected: {_mode},
+          onSelectionChanged: (s) => _setTheme(s.first),
+        ),
+        const SizedBox(height: 16),
+        Text(AppStrings.get('language', locale), style: theme.textTheme.titleMedium),
+        const SizedBox(height: 8),
+        SegmentedButton<String>(
+          segments: const [
+            ButtonSegment(value: 'ar', label: Text('العربية')),
+            ButtonSegment(value: 'en', label: Text('English')),
+          ],
+          selected: {locale.languageCode},
+          onSelectionChanged: (s) => widget.onLocaleChanged(s.first),
+        ),
+        const SizedBox(height: 24),
+        OutlinedButton.icon(
+          onPressed: widget.onLogout,
+          icon: const Icon(Icons.logout),
+          label: Text(AppStrings.get('logout', locale)),
+        ),
+        const SizedBox(height: 24),
+        Center(
+          child: Text('${AppStrings.get('version', locale)} 1.0.0 (1)',
+              style: theme.textTheme.bodySmall),
+        ),
       ],
     );
   }

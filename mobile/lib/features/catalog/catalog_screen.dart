@@ -2,23 +2,27 @@ import 'package:flutter/material.dart';
 import '../../core/api/api_client.dart';
 import '../../core/api/repositories.dart';
 import '../../core/l10n/app_strings.dart';
+import '../../core/util/formatting.dart';
 
 class CatalogScreen extends StatefulWidget {
-  CatalogScreen({super.key});
-  final CatalogRepository _repo = CatalogRepository(ApiClient());
+  const CatalogScreen({super.key, this.api});
+  final ApiClient? api;
   @override
   State<CatalogScreen> createState() => _CatalogScreenState();
 }
 
 class _CatalogScreenState extends State<CatalogScreen> {
-  Future<List<dynamic>>? _future;
+  late final CatalogRepository _repo = CatalogRepository(widget.api ?? ApiClient());
+  Future<Paged>? _future;
   final _search = TextEditingController();
 
   @override
   void initState() {
     super.initState();
-    _future = widget._repo.products();
+    _future = _repo.products();
   }
+
+  void _load([String? q]) => setState(() => _future = _repo.products(q: q));
 
   @override
   Widget build(BuildContext context) {
@@ -26,18 +30,23 @@ class _CatalogScreenState extends State<CatalogScreen> {
     return Column(
       children: [
         Padding(
-          padding: const EdgeInsets.all(12),
+          padding: const EdgeInsets.fromLTRB(12, 12, 12, 4),
           child: TextField(
             controller: _search,
+            textInputAction: TextInputAction.search,
             decoration: InputDecoration(
               hintText: AppStrings.get('searchHint', locale),
               prefixIcon: const Icon(Icons.search),
+              suffixIcon: IconButton(
+                icon: const Icon(Icons.clear),
+                onPressed: () { _search.clear(); _load(); },
+              ),
             ),
-            onSubmitted: (q) => setState(() => _future = widget._repo.products(q: q)),
+            onSubmitted: _load,
           ),
         ),
         Expanded(
-          child: FutureBuilder<List<dynamic>>(
+          child: FutureBuilder<Paged>(
             future: _future,
             builder: (context, snap) {
               if (snap.connectionState == ConnectionState.waiting) {
@@ -45,33 +54,55 @@ class _CatalogScreenState extends State<CatalogScreen> {
               }
               if (snap.hasError) {
                 return Center(
-                  child: Column(mainAxisSize: MainAxisSize.min, children: [
-                    Text(AppStrings.get('offline', locale), textAlign: TextAlign.center),
-                    const SizedBox(height: 12),
-                    ElevatedButton(
-                      onPressed: () => setState(() => _future = widget._repo.products(q: _search.text)),
-                      child: Text(AppStrings.get('retry', locale)),
-                    ),
-                  ]),
+                  child: Padding(
+                    padding: const EdgeInsets.all(24),
+                    child: Column(mainAxisSize: MainAxisSize.min, children: [
+                      Text(AppStrings.get('offline', locale), textAlign: TextAlign.center),
+                      const SizedBox(height: 12),
+                      ElevatedButton(
+                        onPressed: () => _load(_search.text),
+                        child: Text(AppStrings.get('retry', locale)),
+                      ),
+                    ]),
+                  ),
                 );
               }
-              final items = snap.data ?? [];
-              if (items.isEmpty) return Center(child: Text(AppStrings.get('noResults', locale)));
-              return ListView.builder(
-                itemCount: items.length,
-                itemBuilder: (context, i) {
-                  final p = items[i] as Map<String, dynamic>;
-                  return Card(
-                    margin: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-                    child: ListTile(
-                      title: Text(p['name_ar']?.toString() ?? '', style: const TextStyle(fontWeight: FontWeight.w800)),
-                      subtitle: Text('${p['sku'] ?? ''} · ${p['brand_name'] ?? ''} · ${p['status'] ?? ''}'),
-                      trailing: const Icon(Icons.chevron_left),
-                      onTap: () => _openProduct(context, p['id'] as int),
-                    ),
-                  );
-                },
-              );
+              final paged = snap.data;
+              final items = paged?.items ?? const [];
+              if (items.isEmpty) {
+                return Center(child: Text(AppStrings.get('noResults', locale)));
+              }
+              return Column(children: [
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+                  child: Align(
+                    alignment: AlignmentDirectional.centerStart,
+                    child: Text('${paged!.total} ${AppStrings.get('productsCount', locale)}',
+                        style: Theme.of(context).textTheme.bodySmall),
+                  ),
+                ),
+                Expanded(
+                  child: ListView.builder(
+                    itemCount: items.length,
+                    itemBuilder: (context, i) {
+                      final p = items[i] as Map<String, dynamic>;
+                      return Card(
+                        margin: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                        child: ListTile(
+                          title: Text(locale.languageCode == 'en'
+                              ? (p['name_en'] ?? p['name_ar'] ?? '')
+                              : (p['name_ar'] ?? p['name_en'] ?? ''),
+                              style: const TextStyle(fontWeight: FontWeight.w800)),
+                          subtitle: Text('${p['sku'] ?? ''}'
+                              '${p['brand_name'] != null ? ' · ${p['brand_name']}' : ''}'),
+                          trailing: const Icon(Icons.chevron_right),
+                          onTap: () => _openProduct(p['id'] as int),
+                        ),
+                      );
+                    },
+                  ),
+                ),
+              ]);
             },
           ),
         ),
@@ -79,32 +110,62 @@ class _CatalogScreenState extends State<CatalogScreen> {
     );
   }
 
-  Future<void> _openProduct(BuildContext context, int id) async {
+  Future<void> _openProduct(int id) async {
     final locale = Localizations.localeOf(context);
     try {
-      final p = await widget._repo.product(id) as Map<String, dynamic>;
-      if (!context.mounted) return;
-      showModalBottomSheet<void>(
+      final p = await _repo.product(id);
+      if (!mounted) return;
+      await showModalBottomSheet<void>(
         context: context,
         isScrollControlled: true,
-        builder: (_) => Padding(
-          padding: const EdgeInsets.all(20),
-          child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text(p['name_ar']?.toString() ?? '', style: Theme.of(context).textTheme.headlineSmall),
-            const SizedBox(height: 8),
-            Text('${p['sku'] ?? ''} · ${p['brand_name'] ?? ''}'),
-            Text(p['description_ar']?.toString() ?? ''),
-            const SizedBox(height: 12),
-            Text(AppStrings.get('catalog', locale), style: Theme.of(context).textTheme.titleMedium),
-            ...((p['offers'] as List?) ?? []).map((o) {
-              final m = o as Map<String, dynamic>;
-              return ListTile(title: Text(m['company_ar']?.toString() ?? ''), trailing: Text('${m['price']} ${m['currency']}'));
-            }),
-          ]),
+        builder: (ctx) => DraggableScrollableSheet(
+          expand: false,
+          initialChildSize: 0.7,
+          maxChildSize: 0.95,
+          builder: (ctx, scroll) => ListView(
+            controller: scroll,
+            padding: const EdgeInsets.all(20),
+            children: [
+              Text(
+                locale.languageCode == 'en' ? (p['name_en'] ?? p['name_ar'] ?? '') : (p['name_ar'] ?? ''),
+                style: Theme.of(ctx).textTheme.headlineSmall,
+              ),
+              const SizedBox(height: 6),
+              Text('${p['sku'] ?? ''}${p['brand_name'] != null ? ' · ${p['brand_name']}' : ''}',
+                  style: Theme.of(ctx).textTheme.bodySmall),
+              if ((p['description_ar'] ?? '').toString().isNotEmpty) ...[
+                const SizedBox(height: 12),
+                Text(locale.languageCode == 'en'
+                    ? (p['description_en'] ?? p['description_ar']).toString()
+                    : p['description_ar'].toString()),
+              ],
+              const SizedBox(height: 20),
+              Text(AppStrings.get('offersTitle', locale), style: Theme.of(ctx).textTheme.titleMedium),
+              if (((p['offers'] as List?) ?? const []).isEmpty)
+                Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 12),
+                  child: Text(AppStrings.get('noOffers', locale), style: Theme.of(ctx).textTheme.bodySmall),
+                ),
+              ...((p['offers'] as List?) ?? const []).map((o) {
+                final m = o as Map<String, dynamic>;
+                return ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: Text((m['company_ar'] ?? '').toString()),
+                  subtitle: Text('${AppStrings.get('stock', locale)}: ${m['stock_qty'] ?? '-'}'),
+                  trailing: Text(
+                    money(m['price'], m['currency']?.toString() ?? 'EGP'),
+                    style: const TextStyle(fontWeight: FontWeight.w800),
+                  ),
+                );
+              }),
+            ],
+          ),
         ),
       );
     } catch (e) {
-      if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.toString())));
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.toString())));
+      }
     }
   }
 }

@@ -97,6 +97,15 @@ test('notifications: quote submission notifies buyer members', async () => {
   assert.ok(n.json.total >= 1);
 });
 
+test('notifications: read-all marks every unread notification', async () => {
+  const factory = await login('factory@demo.local', 'Factory123!');
+  const r = await call('PATCH', '/notifications/read-all', {}, factory.accessToken);
+  assert.equal(r.status, 200);
+  assert.equal(typeof r.json.data.updated, 'number');
+  const n = await call('GET', '/notifications', null, factory.accessToken);
+  assert.equal(n.json.data.filter(x => !x.is_read).length, 0);
+});
+
 test('settings + translations endpoints', async () => {
   const admin = await login('admin@industrix.local', 'Admin123!');
   const set = await call('PATCH', '/settings', { key: 'vat_rate', value: '0.14' }, admin.accessToken);
