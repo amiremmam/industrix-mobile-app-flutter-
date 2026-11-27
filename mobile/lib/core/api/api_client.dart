@@ -77,7 +77,10 @@ class ApiClient {
   }
 
   dynamic _decode(http.Response res, {bool envelope = false}) {
-    final decoded = res.body.isEmpty ? null : jsonDecode(res.body);
+    // Always decode UTF-8: Arabic payloads must not depend on the server's
+    // charset header (http defaults to latin1 when it is missing).
+    final body = res.bodyBytes.isEmpty ? '' : utf8.decode(res.bodyBytes, allowMalformed: true);
+    final decoded = body.isEmpty ? null : jsonDecode(body);
     final json = decoded is Map<String, dynamic> ? decoded : null;
     if (res.statusCode >= 200 && res.statusCode < 300) {
       if (envelope) return json;

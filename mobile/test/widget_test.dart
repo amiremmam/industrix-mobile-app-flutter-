@@ -9,12 +9,14 @@ import 'package:industrix/core/api/repositories.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 /// Mocked API — widget tests never touch a real network or database.
+const _json = {'content-type': 'application/json; charset=utf-8'};
+
 MockClient _mock({int loginStatus = 200}) {
   return MockClient((req) async {
     final path = req.url.path;
     if (path.endsWith('/auth/login')) {
       if (loginStatus != 200) {
-        return http.Response(jsonEncode({'error': {'code': 'UNAUTHORIZED', 'message': 'Invalid credentials'}}), 401);
+        return http.Response(jsonEncode({'error': {'code': 'UNAUTHORIZED', 'message': 'Invalid credentials'}}), 401, headers: _json);
       }
       return http.Response(jsonEncode({
         'data': {
@@ -22,12 +24,12 @@ MockClient _mock({int loginStatus = 200}) {
           'accessToken': 'access',
           'refreshToken': 'refresh',
         }
-      }), 200);
+      }), 200, headers: _json);
     }
     if (path.endsWith('/me')) {
       return http.Response(jsonEncode({
         'data': {'id': 1, 'full_name': 'Tester', 'email': 't@x.local', 'roles': ['buyer'], 'companies': []}
-      }), 200);
+      }), 200, headers: _json);
     }
     if (path.endsWith('/products')) {
       return http.Response(jsonEncode({
@@ -36,12 +38,12 @@ MockClient _mock({int loginStatus = 200}) {
           {'id': 2, 'sku': 'IND-2', 'name_ar': 'محرك', 'name_en': 'Motor'},
         ],
         'page': 1, 'limit': 20, 'total': 2
-      }), 200);
+      }), 200, headers: _json);
     }
     if (path.endsWith('/rfqs') || path.endsWith('/orders') || path.endsWith('/companies')) {
-      return http.Response(jsonEncode({'data': [], 'page': 1, 'limit': 20, 'total': 0}), 200);
+      return http.Response(jsonEncode({'data': [], 'page': 1, 'limit': 20, 'total': 0}), 200, headers: _json);
     }
-    return http.Response(jsonEncode({'data': {}}), 200);
+    return http.Response(jsonEncode({'data': {}}), 200, headers: _json);
   });
 }
 
