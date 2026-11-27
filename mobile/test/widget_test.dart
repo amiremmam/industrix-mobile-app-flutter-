@@ -45,6 +45,12 @@ MockClient _mock({int loginStatus = 200}) {
   });
 }
 
+List<String> _visibleTexts(WidgetTester tester) => tester
+    .widgetList<Text>(find.byType(Text))
+    .map((t) => t.data ?? t.textSpan?.toPlainText() ?? '')
+    .where((t) => t.isNotEmpty)
+    .toList();
+
 void main() {
   setUp(() => SharedPreferences.setMockInitialValues({}));
 
@@ -64,8 +70,8 @@ void main() {
     await tester.pumpAndSettle();
     // Signed-in shell: 4 destinations + product list from the API
     expect(find.byType(NavigationBar), findsOneWidget);
-    expect(find.text('مضخة'), findsOneWidget);
-    expect(find.text('محرك'), findsOneWidget);
+    expect(find.text('مضخة'), findsOneWidget, reason: 'visible: ${_visibleTexts(tester)}');
+    expect(find.text('محرك'), findsOneWidget, reason: 'visible: ${_visibleTexts(tester)}');
   });
 
   testWidgets('invalid credentials keep the user on the login screen', (tester) async {
@@ -84,7 +90,7 @@ void main() {
     await tester.pumpWidget(IndustrixApp(api: ApiClient(client: _mock())));
     await tester.pumpAndSettle();
     expect(find.byType(NavigationBar), findsOneWidget);
-    expect(find.text('مضخة'), findsOneWidget);
+    expect(find.text('مضخة'), findsOneWidget, reason: 'visible: ${_visibleTexts(tester)}');
   });
 
   test('Paged parses list envelopes and tolerates partial payloads', () {
