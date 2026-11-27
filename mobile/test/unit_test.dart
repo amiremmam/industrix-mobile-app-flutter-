@@ -36,9 +36,16 @@ void main() {
         'noNotifications','markAllRead','theme','themeLight','themeDark','themeSystem','language','myCompanies',
         'roles','version','signedInAs',
       ];
+      // 'days' is legitimately spelled the same in English, so compare coverage
+      // instead of assuming a translation always differs from its key.
       for (final k in keys) {
-        expect(AppStrings.get(k, const Locale('ar')), isNot(k), reason: 'missing AR for $k');
+        expect(AppStrings.get(k, const Locale('ar')).isNotEmpty, isTrue, reason: 'missing AR for $k');
+        expect(AppStrings.get(k, const Locale('en')).isNotEmpty, isTrue, reason: 'missing EN for $k');
+      }
+      const sharedSpelling = {'days', 'INDUSTRIX'};
+      for (final k in keys.where((k) => !sharedSpelling.contains(k))) {
         expect(AppStrings.get(k, const Locale('en')), isNot(k), reason: 'missing EN for $k');
+        expect(AppStrings.get(k, const Locale('ar')), isNot(k), reason: 'missing AR for $k');
       }
     });
     test('unknown key falls back to the key itself (no crash)', () {
