@@ -1,0 +1,110 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<meta http-equiv="Cache-Control" content="no-store, no-cache, must-revalidate">
+<meta http-equiv="Pragma" content="no-cache">
+<meta name="app-version" content="3.0.0">
+<title>INDUSTRIX — السوق الصناعي المتكامل</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;800;900&display=swap" rel="stylesheet">
+<link rel="icon" type="image/png" href="industrx-professional-logo.png">
+<link rel="stylesheet" href="styles.css?v=3.5.0">
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+</head>
+<body>
+<div id="app">
+  <!-- splash / role select -->
+  <div id="splash" class="splash">
+    <div class="splash-inner">
+      <div class="logo-mark">
+        <img src="industrx-professional-logo.png" alt="INDUSTRIX" class="logo-img">
+      </div>
+      <h1 class="splash-title">INDUSTRIX</h1>
+      <p class="splash-sub">السوق الصناعي المتكامل — العاشر من رمضان</p>
+      <div class="splash-stats">
+        <div class="ss"><b>4</b><span>مسارات توريد</span></div>
+        <div class="ss"><b>6</b><span>قطاعات صناعية</span></div>
+        <div class="ss"><b>ETA</b><span>فوترة إلكترونية</span></div>
+        <div class="ss"><b>3PL</b><span>تجميع شحنات</span></div>
+      </div>
+      <p class="splash-tag">انضم لمجتمع المصانع والموردين الرائد في مصر 🇪🇬</p>
+      <p class="splash-note">مشتريات صناعية بشفافية كاملة • اضغط للمتابعة</p>
+      <p class="splash-ver">INDUSTRIX v3.0.0</p>
+    </div>
+  </div>
+
+  <!-- auth screen: login / register -->
+  <div id="auth" class="auth-screen hidden">
+    <div class="auth-card">
+      <img src="industrx-professional-logo.png" alt="INDUSTRIX" class="auth-logo">
+      <h2 class="auth-title">INDUSTRIX</h2>
+      <p class="auth-sub">السوق الصناعي المتكامل — جمهورية مصر العربية</p>
+      <div class="auth-tabs">
+        <button class="auth-tab active" data-at="login">تسجيل الدخول</button>
+        <button class="auth-tab" data-at="register">+ حساب جديد</button>
+      </div>
+      <div id="authForm"></div>
+      <p class="auth-foot">بالمتابعة أنت توافق على <u>شروط الاستخدام</u> و<u>سياسة الخصوصية</u></p>
+      <button class="auth-demo" id="authDemo">⚡ دخول سريع بحساب جاهز</button>
+    </div>
+  </div>
+
+  <!-- map location picker -->
+  <div id="mapPick" class="map-pick hidden">
+    <div class="map-pick-card">
+      <div class="map-pick-head">
+        <b>📍 حدد موقع شركتك على الخريطة</b>
+        <button id="mapPickClose" title="إغلاق">✕</button>
+      </div>
+      <div id="mapEl"></div>
+      <div id="mapPickInfo" class="map-pick-info">اضغط على الخريطة لوضع الدبوس</div>
+      <button class="btn btn-primary" id="mapPickOk" disabled style="width:100%">✓ تأكيد الموقع</button>
+    </div>
+  </div>
+
+  <!-- main shell -->
+  <div id="shell" class="shell hidden">
+    <header class="topbar">
+      <div class="topbar-row">
+        <div class="brand-mini">
+          <img src="industrx-professional-logo.png" alt="INDUSTRIX" class="brand-logo"> INDUSTRIX
+        </div>
+        <div class="topbar-right">
+          <span id="netBadge" class="net-badge online" title="متصل">
+            <i></i><span>متصل</span>
+          </span>
+          <button id="notifBtn" class="icon-btn" title="الإشعارات">
+            🔔<span class="badge-dot">3</span>
+          </button>
+          <button id="avatarBtn" class="avatar">م.أ</button>
+        </div>
+      </div>
+      <div id="topGreeting" class="top-greeting hidden"></div>
+      <div id="topSearch" class="top-search hidden">
+        <input id="globalSearch" type="text" placeholder="ابحث باسم الصنف أو رقم القطعة أو CAS أو امسح باركود…">
+        <button class="scan-btn" title="مسح QR / باركود">⌗</button>
+      </div>
+    </header>
+
+    <main id="view" class="view"></main>
+
+    <nav id="bottomNav" class="bottom-nav"></nav>
+  </div>
+</div>
+
+<!-- cart FAB -->
+<button id="cartFab" class="cart-fab hidden">
+  🛒 <span id="cartCount">0</span>
+  <span class="cart-total" id="cartTotalMini">0 ج.م</span>
+</button>
+
+<div id="sheetRoot"></div>
+<div id="toastRoot"></div>
+
+<script src="app.js?v=3.5.0"></script>
+</body>
+</html>
