@@ -55,12 +55,16 @@ jobs:
           set +e
           flutter test --reporter expanded > test-output.txt 2>&1
           code=$?
-          cat test-output.txt
-          # Surface the failure context as check-run annotations (log blobs are not always reachable)
-          tail -n 150 test-output.txt | while IFS= read -r line; do
-            clean=$(printf '%s' "$line" | tr '\n' ' ' | tr -d '\r' | cut -c1-900)
-            [ -n "$clean" ] && echo "::error title=flutter-test::${clean}"
-          done
+          tail -n 80 test-output.txt
+          # Surface the failure MESSAGE lines as check-run annotations (log blobs are not
+          # always reachable from the agent). GitHub caps 10 error annotations per step.
+          grep -aE "The following .* was thrown|EXCEPTION CAUGHT|Expected:|Actual:|Which:|Failed assertion|RenderFlex|Bad state|type '.*' is not a subtype|Test failed\.|^[0-9]{2}:[0-9]{2} .*\[E\]" test-output.txt \
+            | head -n 10 \
+            | while IFS= read -r line; do
+                clean=$(printf '%s' "$line" | tr '\n' ' ' | tr -d '\r' | cut -c1-900)
+                [ -n "$clean" ] && echo "::error title=flutter-test::${clean}"
+              done
+          { echo '### flutter test (exit '"$code"')'; echo '```'; grep -aE "The following .* was thrown|EXCEPTION CAUGHT|Expected:|Actual:|Which:|Failed assertion|\[E\]" test-output.txt | head -n 40; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
           exit $code
 
       - name: Build release APKs (split per ABI)
