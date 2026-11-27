@@ -70,10 +70,20 @@ jobs:
 
       - name: Build release APKs (split per ABI)
         run: |
+          set +e
           flutter build apk --release \
             --target-platform android-arm,android-arm64,android-x64 \
             --split-per-abi \
-            --dart-define=API_BASE_URL=${{ vars.API_BASE_URL || 'https://api.industrix.example/api/v1' }}
+            --dart-define=API_BASE_URL=${{ vars.API_BASE_URL || 'https://api.industrix.example/api/v1' }} > build-output.txt 2>&1
+          code=$?
+          tail -n 60 build-output.txt
+          grep -aA 6 -E "FAILURE|What went wrong|error:|Execution failed" build-output.txt | head -n 40 > build-diag.txt
+          head -n 10 build-diag.txt | while IFS= read -r line; do
+            clean=$(printf '%s' "$line" | tr '\n' ' ' | tr -d '\r' | cut -c1-900)
+            [ -n "$clean" ] && echo "::error title=flutter-build::${clean}"
+          done
+          { echo '### build apk (exit '"$code"')'; echo '```'; head -n 60 build-diag.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          exit $code
 
       - name: Assemble deliverables
         run: |
