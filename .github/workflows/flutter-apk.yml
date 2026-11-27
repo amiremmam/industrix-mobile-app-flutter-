@@ -58,10 +58,9 @@ jobs:
           tail -n 80 test-output.txt
           # Surface the failure MESSAGE lines as check-run annotations (log blobs are not
           # always reachable from the agent). GitHub caps 10 error annotations per step.
-          grep -aA 4 -E "The following .* was thrown" test-output.txt | grep -avE "^--$" | head -n 30 > diag.txt
+          grep -aA 10 -E "The following .* was thrown" test-output.txt | grep -avE "^--$" | head -n 40 > diag.txt
           grep -aE "Expected:|Actual:|Which:|Failed assertion|RenderFlex|Bad state|is not a subtype" test-output.txt >> diag.txt
-          head -n 20 diag.txt \
-            | head -n 10 \
+          head -n 10 diag.txt \
             | while IFS= read -r line; do
                 clean=$(printf '%s' "$line" | tr '\n' ' ' | tr -d '\r' | cut -c1-900)
                 [ -n "$clean" ] && echo "::error title=flutter-test::${clean}"
