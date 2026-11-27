@@ -1,11 +1,15 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'core/api/api_client.dart';
 import 'core/theme/app_theme.dart';
-import 'core/l10n/app_strings.dart';
 import 'features/home/home_screen.dart';
 
+/// App shell: persisted theme mode (light/dark/system) + locale (ar/en) with
+/// Material localization delegates so RTL flips automatically.
 class IndustrixApp extends StatefulWidget {
-  const IndustrixApp({super.key});
+  const IndustrixApp({super.key, this.api});
+  final ApiClient? api;
   @override
   State<IndustrixApp> createState() => _IndustrixAppState();
 }
@@ -13,17 +17,49 @@ class IndustrixApp extends StatefulWidget {
 class _IndustrixAppState extends State<IndustrixApp> {
   ThemeMode _mode = ThemeMode.system;
   Locale _locale = const Locale('ar');
+  bool _ready = false;
 
-  void _toggleTheme() {
-    setState(() => _mode = _mode == ThemeMode.dark ? ThemeMode.light : ThemeMode.dark);
+  @override
+  void initState() {
+    super.initState();
+    _restore();
   }
 
-  void _toggleLang() {
-    setState(() => _locale = _locale.languageCode == 'ar' ? const Locale('en') : const Locale('ar'));
+  Future<void> _restore() async {
+    final prefs = await SharedPreferences.getInstance();
+    final mode = prefs.getString('ix_theme') ?? 'system';
+    final lang = prefs.getString('ix_lang') ?? 'ar';
+    if (!mounted) return;
+    setState(() {
+      _mode = switch (mode) { 'light' => ThemeMode.light, 'dark' => ThemeMode.dark, _ => ThemeMode.system };
+      _locale = Locale(lang);
+      _ready = true;
+    });
+  }
+
+  Future<void> _setTheme(ThemeMode mode) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString('ix_theme', mode.name);
+    setState(() => _mode = mode);
+  }
+
+  Future<void> _setLocale(String code) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString('ix_lang', code);
+    setState(() => _locale = Locale(code));
   }
 
   @override
   Widget build(BuildContext context) {
+    if (!_ready) {
+      return MaterialApp(
+        debugShowCheckedModeBanner: false,
+        theme: AppTheme.light(),
+        darkTheme: AppTheme.dark(),
+        themeMode: _mode,
+        home: const Scaffold(body: Center(child: CircularProgressIndicator())),
+      );
+    }
     return MaterialApp(
       title: 'INDUSTRIX',
       debugShowCheckedModeBanner: false,
@@ -37,12 +73,11 @@ class _IndustrixAppState extends State<IndustrixApp> {
         GlobalWidgetsLocalizations.delegate,
         GlobalCupertinoLocalizations.delegate,
       ],
-      home: HomeScreen(onToggleTheme: _toggleTheme, onToggleLang: _toggleLang),
+      home: HomeScreen(
+        api: widget.api,
+        onThemeChanged: _setTheme,
+        onLocaleChanged: _setLocale,
+      ),
     );
   }
-}
-
-/// Centralized strings (no hardcoded UI text in widgets).
-class S {
-  static String get(String key, Locale locale) => AppStrings.get(key, locale);
 }
