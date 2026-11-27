@@ -24,7 +24,10 @@ class _RfqScreenState extends State<RfqScreen> {
     _reload();
   }
 
-  void _reload() => setState(() => _future = _repo.rfqs());
+  void _reload() {
+    final future = _repo.rfqs();
+    setState(() => _future = future);
+  }
 
   @override
   Widget build(BuildContext context) {

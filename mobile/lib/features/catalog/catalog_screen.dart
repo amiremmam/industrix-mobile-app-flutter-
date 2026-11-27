@@ -23,7 +23,12 @@ class _CatalogScreenState extends State<CatalogScreen> {
     _future = _repo.products();
   }
 
-  void _load([String? q]) => setState(() => _future = _repo.products(q: q));
+  // Start the request first, then hand the Future to the builder: a setState
+  // callback must never return a Future (Flutter asserts on async closures).
+  void _load([String? q]) {
+    final future = _repo.products(q: q);
+    setState(() => _future = future);
+  }
 
   @override
   Widget build(BuildContext context) {

@@ -22,7 +22,10 @@ class _OrdersScreenState extends State<OrdersScreen> {
     _reload();
   }
 
-  void _reload() => setState(() => _future = _repo.orders());
+  void _reload() {
+    final future = _repo.orders();
+    setState(() => _future = future);
+  }
 
   @override
   Widget build(BuildContext context) {
