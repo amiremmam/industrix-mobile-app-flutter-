@@ -92,10 +92,7 @@ class _CatalogScreenState extends State<CatalogScreen> {
                     itemCount: items.length,
                     itemBuilder: (context, i) {
                       final p = items[i] as Map<String, dynamic>;
-                      return Container(
-                        margin: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-                        decoration: AppTheme.cardDecoration(context),
-                        child: ListTile(
+                      return AppTheme.card(context, child: ListTile(
                           title: Text(locale.languageCode == 'en'
                               ? (p['name_en'] ?? p['name_ar'] ?? '')
                               : (p['name_ar'] ?? p['name_en'] ?? ''),
@@ -104,8 +101,7 @@ class _CatalogScreenState extends State<CatalogScreen> {
                               '${p['brand_name'] != null ? ' · ${p['brand_name']}' : ''}'),
                           trailing: const Icon(Icons.chevron_right),
                           onTap: () => _openProduct(p['id'] as int),
-                        ),
-                      );
+                        ));
                     },
                   ),
                 ),

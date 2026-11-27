@@ -54,10 +54,7 @@ class _RfqScreenState extends State<RfqScreen> {
             itemBuilder: (context, i) {
               final r = items[i] as Map<String, dynamic>;
               final status = (r['status'] ?? '').toString();
-              return Container(
-                margin: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-                decoration: AppTheme.cardDecoration(context),
-                child: ListTile(
+              return AppTheme.card(context, child: ListTile(
                   leading: CircleAvatar(
                     backgroundColor: statusColor(status, Theme.of(context).brightness).withValues(alpha: 0.15),
                     child: Icon(Icons.request_quote, color: statusColor(status, Theme.of(context).brightness)),
@@ -66,8 +63,7 @@ class _RfqScreenState extends State<RfqScreen> {
                   subtitle: Text('#${r['id']} · $status · ${r['quotes_count'] ?? 0} ${AppStrings.get('quotesCount', locale)}'),
                   trailing: r['needed_by'] != null ? Text(r['needed_by'].toString().split(' ').first) : null,
                   onTap: () => _openDetail(r['id'] as int),
-                ),
-              );
+                ));
             },
           );
         },

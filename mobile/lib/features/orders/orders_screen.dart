@@ -55,10 +55,7 @@ class _OrdersScreenState extends State<OrdersScreen> {
               final o = items[i] as Map<String, dynamic>;
               final status = (o['status'] ?? '').toString();
               final color = statusColor(status, Theme.of(context).brightness);
-              return Container(
-                margin: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-                decoration: AppTheme.cardDecoration(context),
-                child: ListTile(
+              return AppTheme.card(context, child: ListTile(
                   title: Text(
                     '#${o['id']} · ${money(o['grand_total'], (o['currency'] ?? 'EGP').toString())}',
                     style: const TextStyle(fontWeight: FontWeight.w800),
@@ -80,8 +77,7 @@ class _OrdersScreenState extends State<OrdersScreen> {
                   ]),
                   trailing: const Icon(Icons.receipt_long),
                   onTap: () => _showOrder(o),
-                ),
-              );
+                ));
             },
           ),
         );
