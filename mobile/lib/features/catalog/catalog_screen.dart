@@ -27,7 +27,7 @@ class _CatalogScreenState extends State<CatalogScreen> {
   // callback must never return a Future (Flutter asserts on async closures).
   void _load([String? q]) {
     final future = _repo.products(q: q);
-    setState(() => _future = future);
+    setState(() { _future = future; });
   }
 
   @override
