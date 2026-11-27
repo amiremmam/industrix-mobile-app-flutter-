@@ -2,14 +2,21 @@ import 'package:flutter/material.dart';
 import 'app_colors.dart';
 
 abstract class AppTheme {
-  /// Card decoration used by list tiles — keeps a single visual language without
-  /// depending on CardTheme/CardThemeData (renamed across Flutter releases).
-  static BoxDecoration cardDecoration(BuildContext context) {
+  /// Card surface for list rows. Uses Material (not a decorated Container) so
+  /// ListTile ink splashes stay visible — Flutter asserts otherwise.
+  static Widget card(BuildContext context, {required Widget child, EdgeInsets? margin, EdgeInsets? padding}) {
     final dark = Theme.of(context).brightness == Brightness.dark;
-    return BoxDecoration(
-      color: dark ? AppColors.darkSurface : AppColors.lightSurface,
-      borderRadius: BorderRadius.circular(16),
-      border: Border.all(color: dark ? AppColors.darkBorder : AppColors.lightBorder),
+    return Padding(
+      padding: margin ?? const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+      child: Material(
+        color: dark ? AppColors.darkSurface : AppColors.lightSurface,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(16),
+          side: BorderSide(color: dark ? AppColors.darkBorder : AppColors.lightBorder),
+        ),
+        clipBehavior: Clip.antiAlias,
+        child: Padding(padding: padding ?? EdgeInsets.zero, child: child),
+      ),
     );
   }
 
