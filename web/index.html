@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>INDUSTRIX — السوق الصناعي المتكامل</title>
+<link rel="icon" type="image/png" href="/industrx-professional-logo.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;800;900&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<header class="topbar">
+  <div class="wrap topbar-row">
+    <a class="brand" href="#" data-nav="home"><img src="/industrx-professional-logo.png" alt="INDUSTRIX" class="brand-logo"><span>INDUSTRIX</span></a>
+    <nav class="mainnav" id="mainNav"></nav>
+    <div class="top-actions">
+      <button class="icon-btn" id="langBtn" title="Language">EN</button>
+      <button class="icon-btn" id="themeBtn" title="Theme">◐</button>
+      <button class="icon-btn" id="notifBtn" title="Notifications">🔔<span class="badge-dot hidden" id="notifDot">0</span></button>
+      <button class="btn btn-primary btn-sm" id="authBtn">دخول</button>
+    </div>
+  </div>
+  <div class="wrap search-row">
+    <input id="globalSearch" type="search" placeholder="ابحث عن منتج أو خدمة أو شركة…">
+    <button class="btn btn-primary" id="searchBtn">بحث</button>
+  </div>
+</header>
+<main class="wrap" id="view"></main>
+<footer class="footer"><div class="wrap"><b>INDUSTRIX</b> — B2B Industrial Platform · <span id="footNote"></span></div></footer>
+<div id="modalRoot"></div>
+<div id="toastRoot"></div>
+<script src="app.js"></script>
+</body>
+</html>

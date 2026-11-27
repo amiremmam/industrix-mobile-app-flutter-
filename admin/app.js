@@ -1,0 +1,190 @@
+/* INDUSTRIX admin dashboard — RBAC-gated, real data only. */
+'use strict';
+const API = '/api/v1';
+const $ = (s) => document.querySelector(s);
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const fmt = (n) => Number(n || 0).toLocaleString('en-EG');
+const state = {
+  user: JSON.parse(localStorage.getItem('ix_admin_user') || 'null'),
+  token: localStorage.getItem('ix_admin_token') || null,
+  refresh: localStorage.getItem('ix_admin_refresh') || null,
+  view: 'dashboard', page: 1,
+};
+async function api(method, path, body) {
+  const res = await fetch(API + path, {
+    method, headers: { 'Content-Type': 'application/json', ...(state.token ? { Authorization: `Bearer ${state.token}` } : {}) },
+    body: body ? JSON.stringify(body) : undefined,
+  });
+  const json = await res.json().catch(() => ({}));
+  if (res.status === 401 && state.refresh && !path.startsWith('/auth/')) {
+    const r = await fetch(API + '/auth/refresh', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ refreshToken: state.refresh }) });
+    const j = await r.json().catch(() => ({}));
+    if (r.ok && j.data) {
+      state.token = j.data.accessToken; state.refresh = j.data.refreshToken;
+      localStorage.setItem('ix_admin_token', state.token); localStorage.setItem('ix_admin_refresh', state.refresh);
+      return api(method, path, body);
+    }
+    logout();
+  }
+  if (!res.ok) throw new Error((json.error && json.error.message) || `HTTP ${res.status}`);
+  return json.data;
+}
+function toast(msg, isErr) {
+  const el = document.createElement('div');
+  el.className = 'toast' + (isErr ? ' err' : '');
+  el.textContent = msg;
+  $('#toastRoot').appendChild(el);
+  setTimeout(() => el.remove(), 4000);
+}
+function logout() {
+  state.user = null; state.token = null; state.refresh = null;
+  localStorage.removeItem('ix_admin_user'); localStorage.removeItem('ix_admin_token'); localStorage.removeItem('ix_admin_refresh');
+  showLogin();
+}
+function showLogin() { $('#loginWrap').classList.remove('hidden'); $('#shell').classList.add('hidden'); }
+function showShell() { $('#loginWrap').classList.add('hidden'); $('#shell').classList.remove('hidden'); $('#adminName').textContent = state.user ? state.user.full_name : ''; renderNav(); render(); }
+const NAV = [['dashboard','📊 لوحة المؤشرات'],['users','👥 المستخدمون'],['companies','🏢 الشركات'],['taxonomy','🗂️ التصنيفات'],['products','📦 المنتجات'],['rfqs','📋 طلبات الأسعار'],['orders','🧾 الطلبات'],['audit','📜 سجل العمليات'],['reports','📈 التقارير'],['settings','⚙️ الإعدادات']];
+function renderNav() {
+  $('#sideNav').innerHTML = NAV.map(([k, label]) => `<button data-nav="${k}" class="${state.view === k ? 'active' : ''}"><span>${label}</span></button>`).join('');
+  document.querySelectorAll('[data-nav]').forEach(b => b.addEventListener('click', () => { state.view = b.dataset.nav; state.page = 1; renderNav(); render(); }));
+  $('#pageTitle').textContent = (NAV.find(n => n[0] === state.view) || [])[1] || state.view;
+}
+function pager(total) {
+  const pages = Math.max(1, Math.ceil(total / 20));
+  return `<div class="pager"><button class="btn btn-ghost btn-sm" data-pg="prev" ${state.page <= 1 ? 'disabled' : ''}>السابق</button><span>صفحة ${state.page} من ${pages} (${total})</span><button class="btn btn-ghost btn-sm" data-pg="next" ${state.page >= pages ? 'disabled' : ''}>التالي</button></div>`;
+}
+function bindPager() { document.querySelectorAll('[data-pg]').forEach(b => b.addEventListener('click', () => { state.page += b.dataset.pg === 'next' ? 1 : -1; render(); })); }
+const badge = (s) => `<span class="badge ${['active','verified','open','submitted','confirmed','delivered','completed'].includes(s) ? 'ok' : ['pending','draft','quoted','preparing','shipped','booked'].includes(s) ? 'warn' : 'err'}">${esc(s)}</span>`;
+
+async function render() {
+  const v = $('#view');
+  v.innerHTML = '<div class="empty">جارٍ التحميل…</div>';
+  try {
+    if (state.view === 'dashboard') await vDashboard(v);
+    else if (state.view === 'users') await vUsers(v);
+    else if (state.view === 'companies') await vCompanies(v);
+    else if (state.view === 'taxonomy') await vTaxonomy(v);
+    else if (state.view === 'products') await vProducts(v);
+    else if (state.view === 'rfqs') await vRfqs(v);
+    else if (state.view === 'orders') await vOrders(v);
+    else if (state.view === 'audit') await vAudit(v);
+    else if (state.view === 'reports') await vReports(v);
+    else if (state.view === 'settings') await vSettings(v);
+  } catch (e) { v.innerHTML = `<div class="empty">خطأ: ${esc(e.message)}</div>`; }
+}
+async function vDashboard(v) {
+  const s = await api('GET', '/admin/stats');
+  const cards = [['companies','شركة مسجلة'],['companies_verified','شركة معتمدة'],['suppliers','مورد'],['products','منتج'],['services','خدمة'],['rfqs','طلب سعر'],['rfqs_open','طلب مفتوح'],['quotes','عرض سعر'],['orders','طلب'],['shipments_active','شحنة نشطة'],['users','مستخدم']];
+  v.innerHTML = `<div class="stats">${cards.map(([k, label]) => `<div class="stat"><b>${fmt(s[k])}</b><span>${label}</span></div>`).join('')}</div>
+    <div class="card"><h3>تنبيهات تشغيلية</h3><p class="muted">شركات بانتظار الاعتماد: ${fmt(s.companies - s.companies_verified)} · طلبات أسعار مفتوحة: ${fmt(s.rfqs_open)} · شحنات نشطة: ${fmt(s.shipments_active)}</p></div>`;
+}
+async function vUsers(v) {
+  const u = await api('GET', `/users?page=${state.page}&limit=20`);
+  v.innerHTML = `<table><thead><tr><th>#</th><th>الاسم</th><th>البريد</th><th>الهاتف</th><th>الأدوار</th><th>الحالة</th><th></th></tr></thead><tbody>
+    ${u.data.map(x => `<tr><td>${x.id}</td><td>${esc(x.full_name)}</td><td>${esc(x.email || '')}</td><td>${esc(x.phone || '')}</td><td>${esc(x.roles || '')}</td><td>${badge(x.status)}</td>
+    <td>${x.status === 'active' ? `<button class="btn btn-danger btn-sm" data-suspend="${x.id}">إيقاف</button>` : `<button class="btn btn-primary btn-sm" data-activate="${x.id}">تفعيل</button>`}</td></tr>`).join('') || '<tr><td colspan="7">لا توجد نتائج</td></tr>'}
+    </tbody></table>${pager(u.total)}`;
+  bindPager();
+  document.querySelectorAll('[data-suspend]').forEach(b => b.addEventListener('click', async () => { await api('PATCH', `/users/${b.dataset.suspend}/status`, { status: 'suspended' }); toast('تم'); render(); }));
+  document.querySelectorAll('[data-activate]').forEach(b => b.addEventListener('click', async () => { await api('PATCH', `/users/${b.dataset.activate}/status`, { status: 'active' }); toast('تم'); render(); }));
+}
+async function vCompanies(v) {
+  const c = await api('GET', `/companies?page=${state.page}&limit=20`);
+  v.innerHTML = `<table><thead><tr><th>#</th><th>الشركة</th><th>النوع</th><th>التحقق</th><th>الحالة</th><th></th></tr></thead><tbody>
+    ${c.data.map(x => `<tr><td>${x.id}</td><td>${esc(x.name_ar)}</td><td>${esc(x.type)}</td><td>${badge(x.verification_status)}</td><td>${badge(x.status)}</td>
+    <td>${x.verification_status !== 'verified' ? `<button class="btn btn-primary btn-sm" data-verify="${x.id}">اعتماد</button>` : ''}</td></tr>`).join('') || '<tr><td colspan="6">لا توجد نتائج</td></tr>'}
+    </tbody></table>${pager(c.total)}`;
+  bindPager();
+  document.querySelectorAll('[data-verify]').forEach(b => b.addEventListener('click', async () => { await api('PATCH', `/companies/${b.dataset.verify}/verify`, { verification_status: 'verified' }); toast('تم الاعتماد'); render(); }));
+}
+async function vTaxonomy(v) {
+  const schemes = await api('GET', '/taxonomy/schemes');
+  const scheme = state.scheme || 'product';
+  const nodes = await api('GET', `/taxonomy/nodes?scheme=${scheme}`);
+  v.innerHTML = `<div class="toolbar"><select id="schemeSel">${schemes.map(s => `<option value="${s.key}" ${s.key === scheme ? 'selected' : ''}>${esc(s.name_ar)}</option>`).join('')}</select></div>
+    <div class="card"><h3>إضافة تصنيف (${nodes.length} عقدة)</h3>
+    <form id="nodeForm" style="display:grid;grid-template-columns:1fr 1fr;gap:10px">
+      <div class="field"><label>الكود</label><input name="code" required placeholder="1.1.1"></div>
+      <div class="field"><label>الاسم (عربي)</label><input name="name_ar" required></div>
+      <div class="field"><label>الاسم (إنجليزي)</label><input name="name_en"></div>
+      <div class="field"><label>المستوى</label><input name="level" type="number" value="1" min="1"></div>
+      <button class="btn btn-primary" type="submit">إضافة</button>
+    </form></div>
+    <table><thead><tr><th>الكود</th><th>عربي</th><th>إنجليزي</th><th>مستوى</th><th>حالة</th></tr></thead><tbody>
+    ${nodes.slice(0, 100).map(n => `<tr><td>${esc(n.code)}</td><td>${esc(n.name_ar)}</td><td>${esc(n.name_en || '')}</td><td>${n.level}</td><td>${badge(n.status)}</td></tr>`).join('')}
+    </tbody></table>`;
+  $('#schemeSel').addEventListener('change', (e) => { state.scheme = e.target.value; render(); });
+  $('#nodeForm').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const f = new FormData(e.target);
+    try {
+      await api('POST', '/taxonomy/nodes', { scheme, code: f.get('code'), name_ar: f.get('name_ar'), name_en: f.get('name_en') || undefined, level: Number(f.get('level')) || 1 });
+      toast('تم'); render();
+    } catch (err) { toast(err.message, true); }
+  });
+}
+async function vProducts(v) {
+  const p = await api('GET', `/products?page=${state.page}&limit=20`);
+  v.innerHTML = `<table><thead><tr><th>#</th><th>SKU</th><th>الاسم</th><th>العلامة</th><th>الحالة</th></tr></thead><tbody>
+    ${p.data.map(x => `<tr><td>${x.id}</td><td>${esc(x.sku)}</td><td>${esc(x.name_ar)}</td><td>${esc(x.brand_name || '')}</td><td>${badge(x.status)}</td></tr>`).join('') || '<tr><td colspan="5">لا توجد نتائج</td></tr>'}
+    </tbody></table>${pager(p.total)}`;
+  bindPager();
+}
+async function vRfqs(v) {
+  const r = await api('GET', `/rfqs?page=${state.page}&limit=20`);
+  v.innerHTML = `<table><thead><tr><th>#</th><th>العنوان</th><th>المشتري</th><th>النوع</th><th>الحالة</th></tr></thead><tbody>
+    ${r.data.map(x => `<tr><td>${x.id}</td><td>${esc(x.title)}</td><td>${esc(x.buyer_ar || '')}</td><td>${esc(x.type)}</td><td>${badge(x.status)}</td></tr>`).join('') || '<tr><td colspan="5">لا توجد نتائج</td></tr>'}
+    </tbody></table>${pager(r.total)}`;
+  bindPager();
+}
+async function vOrders(v) {
+  const o = await api('GET', `/orders?page=${state.page}&limit=20`);
+  v.innerHTML = `<table><thead><tr><th>#</th><th>المشتري</th><th>المورد</th><th>الإجمالي</th><th>الحالة</th></tr></thead><tbody>
+    ${o.data.map(x => `<tr><td>${x.id}</td><td>${esc(x.buyer_ar || '')}</td><td>${esc(x.supplier_ar || '')}</td><td>${fmt(x.grand_total)} ${esc(x.currency)}</td><td>${badge(x.status)}</td></tr>`).join('') || '<tr><td colspan="5">لا توجد نتائج</td></tr>'}
+    </tbody></table>${pager(o.total)}`;
+  bindPager();
+}
+async function vAudit(v) {
+  const a = await api('GET', `/admin/audit?page=${state.page}&limit=20`);
+  v.innerHTML = `<table><thead><tr><th>#</th><th>الفاعل</th><th>الإجراء</th><th>الكيان</th><th>الوقت</th></tr></thead><tbody>
+    ${a.data.map(x => `<tr><td>${x.id}</td><td>${x.actor_user_id || '—'}</td><td>${esc(x.action)}</td><td>${esc(x.entity_kind)} #${x.entity_id || ''}</td><td>${esc(x.created_at)}</td></tr>`).join('') || '<tr><td colspan="5">لا توجد نتائج</td></tr>'}
+    </tbody></table>${pager(a.total)}`;
+  bindPager();
+}
+async function vReports(v) {
+  const [geo, sectors] = await Promise.all([api('GET', '/admin/reports/geo'), api('GET', '/admin/reports/sectors')]);
+  v.innerHTML = `<div class="card"><h3>توزيع الشركات جغرافياً</h3><table><thead><tr><th>المحافظة</th><th>شركات</th></tr></thead><tbody>
+    ${geo.map(g => `<tr><td>${esc(g.name_ar)}</td><td>${fmt(g.companies)}</td></tr>`).join('')}</tbody></table></div>
+    <div class="card"><h3>المنتجات حسب القطاع (المستوى الأول)</h3><table><thead><tr><th>القطاع</th><th>منتجات</th></tr></thead><tbody>
+    ${sectors.map(s => `<tr><td>${esc(s.name_ar)}</td><td>${fmt(s.products)}</td></tr>`).join('')}</tbody></table></div>`;
+}
+async function vSettings(v) {
+  const s = await api('GET', '/settings');
+  v.innerHTML = `<div class="card"><h3>إعدادات النظام</h3>
+    ${s.map(x => `<div style="display:flex;gap:10px;align-items:center;margin-bottom:10px"><b style="min-width:160px">${esc(x.key)}</b><span class="muted">${esc(x.value)}</span></div>`).join('') || '<p class="muted">لا توجد إعدادات</p>'}
+    <form id="setForm" style="display:flex;gap:10px;flex-wrap:wrap;margin-top:12px">
+      <input name="key" placeholder="key" required style="padding:9px 12px;border:1.5px solid var(--border);border-radius:10px">
+      <input name="value" placeholder="value" required style="padding:9px 12px;border:1.5px solid var(--border);border-radius:10px">
+      <button class="btn btn-primary" type="submit">حفظ</button>
+    </form></div>`;
+  $('#setForm').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const f = new FormData(e.target);
+    try { await api('PATCH', '/settings', { key: f.get('key'), value: f.get('value') }); toast('تم'); render(); }
+    catch (err) { toast(err.message, true); }
+  });
+}
+
+$('#loginForm').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const f = new FormData(e.target);
+  try {
+    const d = await api('POST', '/auth/login', { identifier: f.get('identifier'), password: f.get('password') });
+    if (!(d.user.roles || []).includes('super_admin')) { toast('صلاحية غير كافية — يلزم دور super_admin', true); return; }
+    state.token = d.accessToken; state.refresh = d.refreshToken; state.user = d.user;
+    localStorage.setItem('ix_admin_token', state.token); localStorage.setItem('ix_admin_refresh', state.refresh); localStorage.setItem('ix_admin_user', JSON.stringify(d.user));
+    showShell();
+  } catch (err) { toast(err.message, true); }
+});
+$('#logoutBtn').addEventListener('click', logout);
+if (state.token && state.user) showShell(); else showLogin();

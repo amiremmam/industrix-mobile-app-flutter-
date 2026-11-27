@@ -1,0 +1,206 @@
+'use strict';
+// INDUSTRIX seed: roles/permissions, Egypt geo, taxonomy schemes, legacy
+// taxonomy (654 nodes) + brands (271) import, demo companies/products/offers.
+// Idempotent: safe to re-run. Legacy users are NOT migrated (weak hashes).
+const fs = require('node:fs');
+const path = require('node:path');
+const { DatabaseSync } = require('node:sqlite');
+const { getDb, run, get, query, close } = require('../src/db');
+const { hashPassword } = require('../src/auth');
+
+const LEGACY = path.join(__dirname, '..', '..', 'industrix.db');
+const db = getDb();
+
+function upsert(sql, params) { db.prepare(sql).run(...params); }
+
+async function main() {
+  // ── Roles & permissions ──────────────────────────────────────────────
+  const roles = [
+    ['super_admin', 'السوبر أدمن', 'Super Admin', 'Full platform control'],
+    ['staff', 'موظفين INDUSTRIX', 'INDUSTRIX Staff', 'Catalog and operations'],
+    ['factory', 'مصانع', 'Factories', 'Buyers'],
+    ['supplier', 'موردون', 'Suppliers', 'Supply offers and quotes'],
+    ['installer', 'شركات تركيب', 'Installers', 'Installation services'],
+    ['logistics', 'النقل واللوجستيات', 'Logistics', 'Carriers'],
+    ['freelancer', 'أفراد', 'Freelancers', 'Individual providers'],
+    ['buyer', 'مشترون', 'Buyers', 'General buyers'],
+  ];
+  for (const [key, ar, en, desc] of roles)
+    upsert('INSERT OR IGNORE INTO roles (key, name_ar, name_en, description) VALUES (?,?,?,?)', [key, ar, en, desc]);
+  const perms = [
+    ['users.manage', 'إدارة المستخدمين', 'Manage users'],
+    ['companies.verify', 'اعتماد الشركات', 'Verify companies'],
+    ['taxonomy.manage', 'إدارة التصنيفات', 'Manage taxonomy'],
+    ['products.manage', 'إدارة المنتجات', 'Manage products'],
+    ['offers.manage', 'إدارة العروض', 'Manage offers'],
+    ['services.manage', 'إدارة الخدمات', 'Manage services'],
+    ['reports.view', 'عرض التقارير', 'View reports'],
+    ['audit.view', 'عرض سجل العمليات', 'View audit log'],
+    ['settings.manage', 'إدارة الإعدادات', 'Manage settings'],
+  ];
+  for (const [key, ar, en] of perms)
+    upsert('INSERT OR IGNORE INTO permissions (key, name_ar, name_en) VALUES (?,?,?)', [key, ar, en]);
+  const rolePerms = {
+    super_admin: perms.map(p => p[0]),
+    staff: ['taxonomy.manage', 'products.manage', 'offers.manage', 'services.manage', 'reports.view'],
+    factory: [], supplier: ['offers.manage'], installer: ['services.manage'], logistics: ['services.manage'], freelancer: ['services.manage'], buyer: [],
+  };
+  for (const [role, list] of Object.entries(rolePerms)) {
+    const r = get('SELECT id FROM roles WHERE key = ?', [role]);
+    for (const p of list) {
+      const perm = get('SELECT id FROM permissions WHERE key = ?', [p]);
+      upsert('INSERT OR IGNORE INTO role_permissions (role_id, permission_id) VALUES (?,?)', [r.id, perm.id]);
+    }
+  }
+
+  // ── Geo: Egypt (27 governorates) ──────────────────────────────────────
+  const egypt = get('SELECT id FROM countries WHERE code = ?', ['EG']) || (() => {
+    const { id } = run('INSERT INTO countries (code, name_ar, name_en) VALUES (?,?,?)', ['EG', 'مصر', 'Egypt']);
+    return { id };
+  })();
+  const govs = [
+    ['القاهرة', 'Cairo'], ['الجيزة', 'Giza'], ['الإسكندرية', 'Alexandria'], ['الدقهلية', 'Dakahlia'],
+    ['البحيرة', 'Beheira'], ['الفيوم', 'Fayoum'], ['الغربية', 'Gharbia'], ['الإسماعيلية', 'Ismailia'],
+    ['المنوفية', 'Monufia'], ['المنيا', 'Minya'], ['القليوبية', 'Qalyubia'], ['الوادي الجديد', 'New Valley'],
+    ['السويس', 'Suez'], ['أسوان', 'Aswan'], ['أسيوط', 'Assiut'], ['بني سويف', 'Beni Suef'],
+    ['بورسعيد', 'Port Said'], ['دمياط', 'Damietta'], ['الشرقية', 'Sharqia'], ['جنوب سيناء', 'South Sinai'],
+    ['كفر الشيخ', 'Kafr El Sheikh'], ['مطروح', 'Matrouh'], ['الأقصر', 'Luxor'], ['قنا', 'Qena'],
+    ['شمال سيناء', 'North Sinai'], ['البحر الأحمر', 'Red Sea'], ['سوهاج', 'Sohag'],
+  ];
+  const govIds = {};
+  govs.forEach(([ar, en], i) => {
+    const code = 'EG-' + String(i + 1).padStart(2, '0');
+    upsert('INSERT OR IGNORE INTO governorates (country_id, code, name_ar, name_en) VALUES (?,?,?,?)', [egypt.id, code, ar, en]);
+    govIds[ar] = get('SELECT id FROM governorates WHERE country_id=? AND code=?', [egypt.id, code]).id;
+  });
+  const cities = [['العاشر من رمضان', 'القاهرة'], ['مدينة العبور', 'القاهرة'], ['السادس من أكتوبر', 'الجيزة'], ['مدينة بدر', 'القاهرة'], ['المنطقة الصناعية الثالثة', 'الشرقية']];
+  for (const [city, gov] of cities)
+    upsert('INSERT OR IGNORE INTO cities (governorate_id, name_ar, name_en) VALUES (?,?,?)', [govIds[gov], city, city]);
+
+  // ── Units & currencies ─────────────────────────────────────────────────
+  for (const [key, ar, en] of [['piece', 'قطعة', 'Piece'], ['meter', 'متر', 'Meter'], ['liter', 'لتر', 'Liter'], ['kg', 'كجم', 'Kg'], ['ton', 'طن', 'Ton'], ['set', 'طقم', 'Set'], ['barrel', 'برميل', 'Barrel'], ['line', 'خط', 'Line']])
+    upsert('INSERT OR IGNORE INTO units (key, name_ar, name_en) VALUES (?,?,?)', [key, ar, en]);
+  for (const [code, ar, en] of [['EGP', 'جنيه مصري', 'Egyptian Pound'], ['USD', 'دولار أمريكي', 'US Dollar'], ['EUR', 'يورو', 'Euro'], ['SAR', 'ريال سعودي', 'Saudi Riyal']])
+    upsert('INSERT OR IGNORE INTO currencies (code, name_ar, name_en) VALUES (?,?,?)', [code, ar, en]);
+
+  // ── Taxonomy schemes (6) ───────────────────────────────────────────────
+  const schemes = [
+    ['product', 'تصنيف المنتجات', 'Product Classification', 'UNSPSC/GS1-inspired, Egypt-adapted'],
+    ['service', 'تصنيف الخدمات', 'Service Classification', 'Maintenance, install, commissioning…'],
+    ['sector', 'القطاعات الصناعية', 'Industrial Sectors', 'ISIC Rev.4-inspired'],
+    ['activity', 'الأنشطة الصناعية', 'Industrial Activities', 'ISIC Rev.4-inspired'],
+    ['specialization', 'التخصصات الفنية', 'Technical Specializations', 'Automation, electrical, mechanical…'],
+    ['requirement', 'احتياجات المصانع', 'Industrial Requirements', 'Factory needs taxonomy'],
+  ];
+  for (const [key, ar, en, desc] of schemes)
+    upsert('INSERT OR IGNORE INTO taxonomy_schemes (key, name_ar, name_en, description) VALUES (?,?,?,?)', [key, ar, en, desc]);
+
+  // ── Legacy import: taxonomy (654) + brands (271) ───────────────────────
+  let importedNodes = 0, importedBrands = 0;
+  if (fs.existsSync(LEGACY)) {
+    const legacy = new DatabaseSync(LEGACY, { readOnly: true });
+    const productScheme = get("SELECT id FROM taxonomy_schemes WHERE key='product'");
+    const nodes = legacy.prepare('SELECT * FROM taxonomy_nodes ORDER BY id').all();
+    const idMap = new Map();
+    for (const n of nodes) {
+      const parent = n.parent_id ? (idMap.get(n.parent_id) || null) : null;
+      const r = db.prepare(`INSERT OR IGNORE INTO taxonomy_nodes (scheme_id, parent_id, code, level, name_ar, name_en, sort_order)
+        VALUES (?,?,?,?,?,?,?)`).run(productScheme.id, parent, n.code, n.level, n.label_ar, n.label_en || null, n.sort_order || 0);
+      const existing = get('SELECT id FROM taxonomy_nodes WHERE scheme_id=? AND code=?', [productScheme.id, n.code]);
+      idMap.set(n.id, existing.id);
+      if (r.changes) importedNodes++;
+    }
+    const brands = legacy.prepare('SELECT * FROM brands ORDER BY id').all();
+    for (const b of brands) {
+      const r = db.prepare('INSERT OR IGNORE INTO brands (name, name_en, country, website) VALUES (?,?,?,?)')
+        .run(b.name, b.name_en || null, b.country || null, b.website || null);
+      if (r.changes) importedBrands++;
+    }
+    // node-brand links
+    const links = legacy.prepare('SELECT * FROM taxonomy_node_brands').all();
+    for (const l of links) {
+      const nodeId = idMap.get(l.node_id);
+      const brand = get('SELECT id FROM brands WHERE name = ?', [legacy.prepare('SELECT name FROM brands WHERE id=?').get(l.brand_id)?.name]);
+      if (nodeId && brand) upsert('INSERT OR IGNORE INTO taxonomy_node_brands (node_id, brand_id) VALUES (?,?)', [nodeId, brand.id]);
+    }
+    legacy.close();
+  }
+  console.log(`legacy import: ${importedNodes} taxonomy nodes, ${importedBrands} brands`);
+
+  // ── Demo users (bcrypt) + companies ────────────────────────────────────
+  const demoUsers = [
+    ['admin@industrix.local', '01100000000', 'Admin123!', 'Platform Admin', 'super_admin'],
+    ['factory@demo.local', '01000000001', 'Factory123!', 'Factory Manager', 'factory'],
+    ['supplier@demo.local', '01000000002', 'Supplier123!', 'Supplier Manager', 'supplier'],
+    ['installer@demo.local', '01000000003', 'Install123!', 'Installer Manager', 'installer'],
+    ['logistics@demo.local', '01000000004', 'Logistics123!', 'Logistics Manager', 'logistics'],
+  ];
+  const userIds = {};
+  for (const [email, phone, pw, name, role] of demoUsers) {
+    let u = get('SELECT id FROM users WHERE email = ?', [email]);
+    if (!u) {
+      const hash = await hashPassword(pw);
+      const { id } = run('INSERT INTO users (email, phone, password_hash, full_name, is_verified) VALUES (?,?,?,?,1)', [email, phone, hash, name]);
+      const r = get('SELECT id FROM roles WHERE key = ?', [role]);
+      run('INSERT INTO user_roles (user_id, role_id) VALUES (?,?)', [id, r.id]);
+      u = { id };
+    }
+    userIds[role] = u.id;
+  }
+  const demoCompanies = [
+    ['مصنع السعادة للأسمنت', 'factory', 'القاهرة', userIds.factory],
+    ['شركة النور للتوريدات الكهربية', 'supplier', 'القاهرة', userIds.supplier],
+    ['شركة التعاون للتركيبات الميكانيكية', 'installer', 'الإسكندرية', userIds.installer],
+    ['شركة السريان للنقل والوجيستكس', 'logistics', 'القاهرة', userIds.logistics],
+  ];
+  const companyIds = {};
+  for (const [name, type, gov, owner] of demoCompanies) {
+    let c = get('SELECT id FROM companies WHERE name_ar = ?', [name]);
+    if (!c) {
+      const { id } = run('INSERT INTO companies (name_ar, type, governorate_id, verification_status) VALUES (?,?,?,?)', [name, type, govIds[gov], 'verified']);
+      run('INSERT INTO company_members (company_id, user_id, role_in_company) VALUES (?,?,?)', [id, owner, 'owner']);
+      c = { id };
+    }
+    companyIds[type] = c.id;
+  }
+
+  // ── Demo products + offers (from legacy 7) ─────────────────────────────
+  const productScheme = get("SELECT id FROM taxonomy_schemes WHERE key='product'");
+  const leaf = get('SELECT id FROM taxonomy_nodes WHERE scheme_id=? ORDER BY level DESC, id LIMIT 1', [productScheme.id]);
+  const siemens = get('SELECT id FROM brands WHERE name = ?', ['Siemens']);
+  const demoProducts = [
+    ['IND-ELC-0001', 'متحكم منطقي مبرمج PLC S7-1200', 'Programmable Logic Controller S7-1200', siemens && siemens.id],
+    ['IND-ELC-0002', 'كابل قوى ثلاثي الطور XLPE 120مم', 'Power Cable 3-Core XLPE 120mm', null],
+    ['IND-MEC-0001', 'مضخة طرد مركزي أفقية 5.5 حصان', 'Horizontal Centrifugal Pump 5.5 HP', null],
+    ['IND-CHEM-0001', 'زيت ترسيد ISO VG 220', 'Gear Oil ISO VG 220', null],
+  ];
+  for (const [sku, ar, en, brandId] of demoProducts) {
+    let p = get('SELECT id FROM products WHERE sku = ?', [sku]);
+    if (!p) {
+      const { id } = run('INSERT INTO products (sku, name_ar, name_en, taxonomy_node_id, brand_id, status, created_by) VALUES (?,?,?,?,?,?,?)',
+        [sku, ar, en, leaf.id, brandId, 'active', userIds.super_admin]);
+      p = { id };
+    }
+    const exists = get('SELECT id FROM supply_offers WHERE product_id=? AND company_id=?', [p.id, companyIds.supplier]);
+    if (!exists) run('INSERT INTO supply_offers (company_id, product_id, price, currency, moq, stock_qty, lead_days, warranty, status) VALUES (?,?,?,?,?,?,?,?,?)',
+      [companyIds.supplier, p.id, 1000, 'EGP', 1, 50, 14, '1 سنة', 'active']);
+  }
+
+  // ── Demo service ───────────────────────────────────────────────────────
+  const svcExists = get('SELECT id FROM services WHERE company_id = ? AND title_ar = ?', [companyIds.installer, 'تركيب وتشغيل خطوط التعبئة']);
+  if (!svcExists) {
+    const { id } = run(`INSERT INTO services (company_id, title_ar, title_en, pricing_mode, status) VALUES (?,?,?,?,?)`,
+      [companyIds.installer, 'تركيب وتشغيل خطوط التعبئة', 'Filling line installation & commissioning', 'quote', 'active']);
+    run('INSERT INTO service_coverage (service_id, governorate_id) VALUES (?,?)', [id, govIds['القاهرة']]);
+  }
+
+  // ── Default settings + translations ────────────────────────────────────
+  upsert('INSERT OR IGNORE INTO settings (key, value) VALUES (?,?)', ['vat_rate', '0.14']);
+  upsert('INSERT OR IGNORE INTO settings (key, value) VALUES (?,?)', ['platform_name', 'INDUSTRIX']);
+  for (const [key, ar, en] of [['app_name', 'INDUSTRIX', 'INDUSTRIX'], ['tagline', 'السوق الصناعي المتكامل', 'The Integrated Industrial Market'], ['search_placeholder', 'ابحث عن منتج أو خدمة أو شركة…', 'Search products, services, companies…']])
+    upsert('INSERT OR IGNORE INTO translations (namespace, key, ar, en) VALUES (?,?,?,?)', ['ui', key, ar, en]);
+
+  console.log('seed complete. Demo logins: admin@industrix.local / Admin123! (and factory/supplier/installer/logistics @demo.local)');
+  close();
+}
+main().catch(e => { console.error(e); process.exit(1); });

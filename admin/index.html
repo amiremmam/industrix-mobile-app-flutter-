@@ -1,0 +1,40 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>INDUSTRIX Admin</title>
+<link rel="icon" type="image/png" href="/industrx-professional-logo.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;800;900&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<div id="loginWrap" class="login-wrap hidden">
+  <div class="login-card">
+    <img src="/industrx-professional-logo.png" alt="INDUSTRIX" class="login-logo">
+    <h1>INDUSTRIX Admin</h1>
+    <p class="muted">لوحة تحكم المنصة — صلاحيات RBAC</p>
+    <form id="loginForm">
+      <div class="field"><label>البريد الإلكتروني</label><input name="identifier" type="email" required value="admin@industrix.local"></div>
+      <div class="field"><label>كلمة المرور</label><input name="password" type="password" required value="Admin123!"></div>
+      <button class="btn btn-primary" type="submit" style="width:100%">دخول</button>
+    </form>
+  </div>
+</div>
+<div id="shell" class="shell hidden">
+  <aside class="sidebar">
+    <div class="brand"><img src="/industrx-professional-logo.png" alt="" class="brand-logo"><span>INDUSTRIX</span></div>
+    <nav id="sideNav"></nav>
+    <div class="side-foot"><button class="btn btn-ghost btn-sm" id="logoutBtn">خروج</button></div>
+  </aside>
+  <div class="main">
+    <header class="topbar"><b id="pageTitle">Dashboard</b><span id="adminName" class="muted"></span></header>
+    <main id="view"></main>
+  </div>
+</div>
+<div id="toastRoot"></div>
+<script src="app.js"></script>
+</body>
+</html>
