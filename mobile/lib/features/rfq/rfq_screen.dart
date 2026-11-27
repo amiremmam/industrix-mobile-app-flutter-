@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import '../../core/api/api_client.dart';
 import '../../core/api/repositories.dart';
 import '../../core/l10n/app_strings.dart';
+import '../../core/theme/app_theme.dart';
 import '../../core/util/formatting.dart';
 
 class RfqScreen extends StatefulWidget {
@@ -50,8 +51,9 @@ class _RfqScreenState extends State<RfqScreen> {
             itemBuilder: (context, i) {
               final r = items[i] as Map<String, dynamic>;
               final status = (r['status'] ?? '').toString();
-              return Card(
+              return Container(
                 margin: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                decoration: AppTheme.cardDecoration(context),
                 child: ListTile(
                   leading: CircleAvatar(
                     backgroundColor: statusColor(status, Theme.of(context).brightness).withValues(alpha: 0.15),
@@ -265,7 +267,7 @@ class _CreateRfqFormState extends State<_CreateRfqForm> {
         Text(AppStrings.get('createRfq', locale), style: Theme.of(context).textTheme.headlineSmall),
         const SizedBox(height: 16),
         DropdownButtonFormField<int>(
-          initialValue: _companyId,
+          value: _companyId,
           decoration: InputDecoration(labelText: AppStrings.get('buyerCompany', locale)),
           items: widget.companies
               .map((c) => DropdownMenuItem<int>(
