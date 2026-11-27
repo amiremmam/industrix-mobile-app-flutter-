@@ -26,8 +26,14 @@ class ApiClient {
     };
   }
 
-  /// Returns the `data` envelope; throws [ApiException] on failure.
+  /// Returns the unwrapped `data` payload (single resources); throws [ApiException].
   Future<dynamic> get(String path) => _send(() async => _client.get(_uri(path), headers: await _headers()));
+
+  /// Returns the full response envelope `{data, page, limit, total}` for list endpoints.
+  Future<Map<String, dynamic>> getEnvelope(String path) async {
+    final raw = await _send(() async => _client.get(_uri(path), headers: await _headers()), envelope: true);
+    return raw is Map<String, dynamic> ? raw : <String, dynamic>{'data': raw};
+  }
 
   Future<dynamic> post(String path, Map<String, dynamic> body) => _send(
         () async => _client.post(_uri(path), headers: await _headers(json: true), body: jsonEncode(body)),
@@ -39,12 +45,12 @@ class ApiClient {
 
   Uri _uri(String path) => Uri.parse('$base$path');
 
-  Future<dynamic> _send(Future<http.Response> Function() request) async {
+  Future<dynamic> _send(Future<http.Response> Function() request, {bool envelope = false}) async {
     var res = await request();
     if (res.statusCode == 401 && await _refresh()) {
       res = await request();
     }
-    return _decode(res);
+    return _decode(res, envelope: envelope);
   }
 
   Future<bool> _refresh() async {
@@ -70,10 +76,13 @@ class ApiClient {
     }
   }
 
-  dynamic _decode(http.Response res) {
+  dynamic _decode(http.Response res, {bool envelope = false}) {
     final decoded = res.body.isEmpty ? null : jsonDecode(res.body);
     final json = decoded is Map<String, dynamic> ? decoded : null;
-    if (res.statusCode >= 200 && res.statusCode < 300) return json?['data'];
+    if (res.statusCode >= 200 && res.statusCode < 300) {
+      if (envelope) return json;
+      return json != null && json.containsKey('data') ? json['data'] : json;
+    }
     final err = json?['error'] as Map<String, dynamic>?;
     throw ApiException(err?['message']?.toString() ?? 'HTTP ${res.statusCode}', res.statusCode);
   }
