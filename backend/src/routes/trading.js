@@ -1,0 +1,314 @@
+'use strict';
+const express = require('express');
+const crypto = require('node:crypto');
+const { z, validate, pagination, paged } = require('../validation');
+const { get, run, query, transaction } = require('../db');
+const { authRequired, requirePermission } = require('../auth');
+const { notFound, badRequest, forbidden } = require('../errors');
+const { audit, notify } = require('../audit');
+
+const router = express.Router();
+const RFQ_STATUSES = ['draft', 'open', 'quoted', 'awarded', 'closed', 'cancelled'];
+const ORDER_STATUSES = ['confirmed', 'preparing', 'shipped', 'delivered', 'completed', 'cancelled'];
+
+function myCompanyIds(userId) {
+  return query('SELECT company_id FROM company_members WHERE user_id = ?', [userId]).map(r => r.company_id);
+}
+function assertCompanyAccess(req, companyId) {
+  if (req.roles.includes('super_admin')) return;
+  if (!myCompanyIds(req.user.id).includes(Number(companyId))) throw forbidden('No access to this company');
+}
+
+// ── Companies ──────────────────────────────────────────────────────────────
+router.get('/companies', authRequired, (req, res) => {
+  const { page, limit } = pagination(req);
+  const total = query('SELECT COUNT(*) AS c FROM companies WHERE deleted_at IS NULL')[0].c;
+  const rows = query('SELECT * FROM companies WHERE deleted_at IS NULL ORDER BY id DESC LIMIT ? OFFSET ?', [limit, (page - 1) * limit]);
+  paged(res, rows, total, page, limit);
+});
+const companySchema = z.object({
+  name_ar: z.string().min(1), name_en: z.string().optional(), legal_name: z.string().optional(),
+  type: z.enum(['factory', 'manufacturer', 'supplier', 'distributor', 'importer', 'trader', 'contractor', 'service_provider', 'maintenance', 'installation', 'logistics', 'freight']).default('supplier'),
+  description_ar: z.string().optional(), description_en: z.string().optional(),
+  website: z.string().optional(), email: z.string().email().optional(), phone: z.string().optional(),
+  commercial_reg: z.string().optional(), tax_id: z.string().optional(),
+  country_id: z.number().int().optional(), governorate_id: z.number().int().optional(), city_id: z.number().int().optional(),
+  address: z.string().optional(),
+});
+router.post('/companies', authRequired, validate(companySchema), (req, res, next) => {
+  try {
+    const d = req.validated;
+    const { id } = run(`INSERT INTO companies (name_ar, name_en, legal_name, type, description_ar, description_en, website, email, phone, commercial_reg, tax_id, country_id, governorate_id, city_id, address)
+      VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+      [d.name_ar, d.name_en || null, d.legal_name || null, d.type, d.description_ar || null, d.description_en || null, d.website || null, d.email || null, d.phone || null, d.commercial_reg || null, d.tax_id || null, d.country_id || null, d.governorate_id || null, d.city_id || null, d.address || null]);
+    run('INSERT INTO company_members (company_id, user_id, role_in_company) VALUES (?,?,?)', [id, req.user.id, 'owner']);
+    audit(req.user.id, 'company.create', 'company', id, null, d, req.ip);
+    res.status(201).json({ data: get('SELECT * FROM companies WHERE id = ?', [id]) });
+  } catch (e) { next(e); }
+});
+router.get('/companies/:id', (req, res, next) => {
+  try {
+    const c = get('SELECT * FROM companies WHERE id = ? AND deleted_at IS NULL', [req.params.id]);
+    if (!c) throw notFound('Company');
+    const members = query('SELECT u.id, u.full_name, u.email, cm.role_in_company FROM users u JOIN company_members cm ON cm.user_id=u.id WHERE cm.company_id=?', [c.id]);
+    res.json({ data: { ...c, members } });
+  } catch (e) { next(e); }
+});
+router.patch('/companies/:id/verify', authRequired, requirePermission('companies.verify'), (req, res, next) => {
+  try {
+    const { verification_status } = z.object({ verification_status: z.enum(['pending', 'verified', 'rejected']) }).parse(req.body);
+    const before = get('SELECT * FROM companies WHERE id = ?', [req.params.id]);
+    if (!before) throw notFound('Company');
+    run('UPDATE companies SET verification_status = ?, updated_at = datetime(\'now\') WHERE id = ?', [verification_status, req.params.id]);
+    const after = get('SELECT * FROM companies WHERE id = ?', [req.params.id]);
+    audit(req.user.id, 'company.verify', 'company', req.params.id, before, after, req.ip);
+    res.json({ data: after });
+  } catch (e) { next(e); }
+});
+
+// ── RFQ ────────────────────────────────────────────────────────────────────
+const rfqSchema = z.object({
+  buyer_company_id: z.number().int(), type: z.enum(['product', 'service', 'logistics']).default('product'),
+  title: z.string().min(1), is_blind: z.boolean().default(false),
+  delivery_governorate_id: z.number().int().nullable().optional(), delivery_city_id: z.number().int().nullable().optional(),
+  delivery_address: z.string().optional(), needed_by: z.string().optional(),
+  items: z.array(z.object({
+    product_id: z.number().int().nullable().optional(), service_id: z.number().int().nullable().optional(),
+    description: z.string().min(1), qty: z.number().positive().default(1), unit_id: z.number().int().nullable().optional(), specs: z.string().optional(),
+  })).min(1),
+  recipient_company_ids: z.array(z.number().int()).optional(),
+});
+router.post('/rfqs', authRequired, validate(rfqSchema), (req, res, next) => {
+  try {
+    const d = req.validated;
+    assertCompanyAccess(req, d.buyer_company_id);
+    const id = transaction(() => {
+      const { id: rid } = run(`INSERT INTO rfqs (buyer_company_id, created_by, type, title, is_blind, delivery_governorate_id, delivery_city_id, delivery_address, needed_by, status)
+        VALUES (?,?,?,?,?,?,?,?,?,?)`,
+        [d.buyer_company_id, req.user.id, d.type, d.title, d.is_blind ? 1 : 0, d.delivery_governorate_id || null, d.delivery_city_id || null, d.delivery_address || null, d.needed_by || null, 'open']);
+      for (const it of d.items) run('INSERT INTO rfq_items (rfq_id, product_id, service_id, description, qty, unit_id, specs) VALUES (?,?,?,?,?,?,?)',
+        [rid, it.product_id || null, it.service_id || null, it.description, it.qty, it.unit_id || null, it.specs || null]);
+      for (const cid of (d.recipient_company_ids || [])) run('INSERT INTO rfq_recipients (rfq_id, company_id) VALUES (?,?)', [rid, cid]);
+      return rid;
+    });
+    audit(req.user.id, 'rfq.create', 'rfq', id, null, d, req.ip);
+    for (const cid of (d.recipient_company_ids || [])) {
+      const members = query('SELECT user_id FROM company_members WHERE company_id = ?', [cid]);
+      for (const m of members) notify(m.user_id, 'rfq', 'طلب عرض سعر جديد', 'New RFQ', d.title, d.title, 'rfq', id);
+    }
+    res.status(201).json({ data: get('SELECT * FROM rfqs WHERE id = ?', [id]) });
+  } catch (e) { next(e); }
+});
+router.get('/rfqs', authRequired, (req, res) => {
+  const { page, limit } = pagination(req);
+  const mine = myCompanyIds(req.user.id);
+  const isAdmin = req.roles.includes('super_admin');
+  let where = 'r.deleted_at IS NULL'; const params = [];
+  if (!isAdmin && mine.length) { where += ' AND (r.buyer_company_id IN (' + mine.map(() => '?').join(',') + ') OR r.id IN (SELECT rfq_id FROM rfq_recipients WHERE company_id IN (' + mine.map(() => '?').join(',') + ')))'; params.push(...mine, ...mine); }
+  if (req.query.status) { where += ' AND r.status = ?'; params.push(req.query.status); }
+  const total = query(`SELECT COUNT(*) AS c FROM rfqs r WHERE ${where}`, params)[0].c;
+  const rows = query(`SELECT r.*, c.name_ar AS buyer_ar FROM rfqs r JOIN companies c ON c.id=r.buyer_company_id WHERE ${where} ORDER BY r.id DESC LIMIT ? OFFSET ?`, [...params, limit, (page - 1) * limit]);
+  paged(res, rows, total, page, limit);
+});
+router.get('/rfqs/:id', authRequired, (req, res, next) => {
+  try {
+    const r = get('SELECT * FROM rfqs WHERE id = ? AND deleted_at IS NULL', [req.params.id]);
+    if (!r) throw notFound('RFQ');
+    const items = query('SELECT * FROM rfq_items WHERE rfq_id = ?', [r.id]);
+    const recipients = query('SELECT * FROM rfq_recipients WHERE rfq_id = ?', [r.id]);
+    const quotes = query('SELECT * FROM quotes WHERE rfq_id = ?', [r.id]);
+    res.json({ data: { ...r, items, recipients, quotes } });
+  } catch (e) { next(e); }
+});
+router.patch('/rfqs/:id/status', authRequired, (req, res, next) => {
+  try {
+    const { status } = z.object({ status: z.enum(RFQ_STATUSES) }).parse(req.body);
+    const before = get('SELECT * FROM rfqs WHERE id = ?', [req.params.id]);
+    if (!before) throw notFound('RFQ');
+    assertCompanyAccess(req, before.buyer_company_id);
+    run('UPDATE rfqs SET status = ?, updated_at = datetime(\'now\') WHERE id = ?', [status, req.params.id]);
+    audit(req.user.id, 'rfq.status', 'rfq', req.params.id, before, { status }, req.ip);
+    res.json({ data: get('SELECT * FROM rfqs WHERE id = ?', [req.params.id]) });
+  } catch (e) { next(e); }
+});
+
+// ── Quotes + compare ───────────────────────────────────────────────────────
+const quoteSchema = z.object({
+  supplier_company_id: z.number().int(), validity_days: z.number().int().positive().optional(),
+  lines: z.array(z.object({ rfq_item_id: z.number().int().nullable().optional(), description: z.string().min(1), qty: z.number().positive().default(1), unit_price: z.number().nonnegative(), currency: z.string().length(3).default('EGP') })).min(1),
+  add_ons: z.array(z.object({ kind: z.string().min(1), amount: z.number().nonnegative().default(0), currency: z.string().length(3).default('EGP'), note: z.string().optional() })).optional(),
+});
+router.post('/rfqs/:id/quotes', authRequired, validate(quoteSchema), (req, res, next) => {
+  try {
+    const rfq = get('SELECT * FROM rfqs WHERE id = ?', [req.params.id]);
+    if (!rfq) throw notFound('RFQ');
+    assertCompanyAccess(req, req.validated.supplier_company_id);
+    const d = req.validated;
+    const id = transaction(() => {
+      const { id: qid } = run('INSERT INTO quotes (rfq_id, supplier_company_id, created_by, validity_days, status) VALUES (?,?,?,?,?)',
+        [rfq.id, d.supplier_company_id, req.user.id, d.validity_days || null, 'submitted']);
+      for (const l of d.lines) run('INSERT INTO quote_lines (quote_id, rfq_item_id, description, qty, unit_price, currency) VALUES (?,?,?,?,?,?)',
+        [qid, l.rfq_item_id || null, l.description, l.qty, l.unit_price, l.currency]);
+      for (const a of (d.add_ons || [])) run('INSERT INTO quote_add_ons (quote_id, kind, amount, currency, note) VALUES (?,?,?,?,?)',
+        [qid, a.kind, a.amount, a.currency, a.note || null]);
+      return qid;
+    });
+    run('UPDATE rfqs SET status = \'quoted\', updated_at = datetime(\'now\') WHERE id = ? AND status = \'open\'', [rfq.id]);
+    audit(req.user.id, 'quote.create', 'quote', id, null, d, req.ip);
+    const buyers = query('SELECT user_id FROM company_members WHERE company_id = ?', [rfq.buyer_company_id]);
+    for (const b of buyers) notify(b.user_id, 'quote', 'عرض سعر جديد', 'New quote', rfq.title, rfq.title, 'rfq', rfq.id);
+    res.status(201).json({ data: get('SELECT * FROM quotes WHERE id = ?', [id]) });
+  } catch (e) { next(e); }
+});
+function quoteTotals(quoteId) {
+  const lines = query('SELECT * FROM quote_lines WHERE quote_id = ?', [quoteId]);
+  const addOns = query('SELECT * FROM quote_add_ons WHERE quote_id = ?', [quoteId]);
+  const net = lines.reduce((s, l) => s + Number(l.qty) * Number(l.unit_price), 0);
+  const byKind = {};
+  for (const a of addOns) byKind[a.kind] = (byKind[a.kind] || 0) + Number(a.amount);
+  const vat = byKind['vat'] || 0;
+  const shipping = byKind['shipping'] || 0;
+  const services = Object.entries(byKind).filter(([k]) => !['vat', 'shipping'].includes(k)).reduce((s, [, v]) => s + v, 0);
+  return { net, vat, shipping, services, grand: net + vat + shipping + services, lines, addOns };
+}
+router.get('/rfqs/:id/compare', authRequired, (req, res, next) => {
+  try {
+    const rfq = get('SELECT * FROM rfqs WHERE id = ?', [req.params.id]);
+    if (!rfq) throw notFound('RFQ');
+    const quotes = query('SELECT q.*, c.name_ar AS supplier_ar FROM quotes q JOIN companies c ON c.id=q.supplier_company_id WHERE q.rfq_id=? ORDER BY q.id', [rfq.id]);
+    const compared = quotes.map(q => ({ ...q, totals: quoteTotals(q.id) }));
+    res.json({ data: { rfq, quotes: compared } });
+  } catch (e) { next(e); }
+});
+
+// ── Orders ─────────────────────────────────────────────────────────────────
+router.post('/quotes/:id/accept', authRequired, (req, res, next) => {
+  try {
+    const q = get('SELECT * FROM quotes WHERE id = ?', [req.params.id]);
+    if (!q) throw notFound('Quote');
+    const rfq = get('SELECT * FROM rfqs WHERE id = ?', [q.rfq_id]);
+    assertCompanyAccess(req, rfq.buyer_company_id);
+    const t = quoteTotals(q.id);
+    const id = transaction(() => {
+      const { id: oid } = run(`INSERT INTO orders (quote_id, rfq_id, buyer_company_id, supplier_company_id, currency, net_total, vat_total, shipping_total, services_total, grand_total, status)
+        VALUES (?,?,?,?,?,?,?,?,?,?,?)`,
+        [q.id, rfq.id, rfq.buyer_company_id, q.supplier_company_id, 'EGP', t.net, t.vat, t.shipping, t.services, t.grand, 'confirmed']);
+      for (const l of t.lines) run('INSERT INTO order_items (order_id, description, qty, unit_price, currency) VALUES (?,?,?,?,?)',
+        [oid, l.description, l.qty, l.unit_price, l.currency]);
+      run('INSERT INTO order_status_history (order_id, from_status, to_status, changed_by) VALUES (?,?,?,?)', [oid, null, 'confirmed', req.user.id]);
+      run('UPDATE quotes SET status = \'accepted\', updated_at = datetime(\'now\') WHERE id = ?', [q.id]);
+      run('UPDATE rfqs SET status = \'awarded\', updated_at = datetime(\'now\') WHERE id = ?', [rfq.id]);
+      return oid;
+    });
+    audit(req.user.id, 'order.create', 'order', id, null, { quote_id: q.id, grand_total: t.grand }, req.ip);
+    const suppliers = query('SELECT user_id FROM company_members WHERE company_id = ?', [q.supplier_company_id]);
+    for (const s of suppliers) notify(s.user_id, 'order', 'طلب جديد مؤكد', 'New confirmed order', rfq.title, rfq.title, 'order', id);
+    res.status(201).json({ data: get('SELECT * FROM orders WHERE id = ?', [id]) });
+  } catch (e) { next(e); }
+});
+router.get('/orders', authRequired, (req, res) => {
+  const { page, limit } = pagination(req);
+  const mine = myCompanyIds(req.user.id);
+  const isAdmin = req.roles.includes('super_admin');
+  let where = '1=1'; const params = [];
+  if (!isAdmin && mine.length) { where = '(buyer_company_id IN (' + mine.map(() => '?').join(',') + ') OR supplier_company_id IN (' + mine.map(() => '?').join(',') + '))'; params.push(...mine, ...mine); }
+  if (req.query.status) { where += ' AND status = ?'; params.push(req.query.status); }
+  const total = query(`SELECT COUNT(*) AS c FROM orders WHERE ${where}`, params)[0].c;
+  const rows = query(`SELECT o.*, b.name_ar AS buyer_ar, s.name_ar AS supplier_ar FROM orders o
+    JOIN companies b ON b.id=o.buyer_company_id JOIN companies s ON s.id=o.supplier_company_id
+    WHERE ${where} ORDER BY o.id DESC LIMIT ? OFFSET ?`, [...params, limit, (page - 1) * limit]);
+  paged(res, rows, total, page, limit);
+});
+router.get('/orders/:id', authRequired, (req, res, next) => {
+  try {
+    const o = get('SELECT * FROM orders WHERE id = ?', [req.params.id]);
+    if (!o) throw notFound('Order');
+    const items = query('SELECT * FROM order_items WHERE order_id = ?', [o.id]);
+    const history = query('SELECT * FROM order_status_history WHERE order_id = ? ORDER BY id', [o.id]);
+    const shipments = query('SELECT * FROM shipments WHERE order_id = ?', [o.id]);
+    res.json({ data: { ...o, items, history, shipments } });
+  } catch (e) { next(e); }
+});
+router.patch('/orders/:id/status', authRequired, (req, res, next) => {
+  try {
+    const { status, note } = z.object({ status: z.enum(ORDER_STATUSES), note: z.string().optional() }).parse(req.body);
+    const before = get('SELECT * FROM orders WHERE id = ?', [req.params.id]);
+    if (!before) throw notFound('Order');
+    run('UPDATE orders SET status = ?, updated_at = datetime(\'now\') WHERE id = ?', [status, req.params.id]);
+    run('INSERT INTO order_status_history (order_id, from_status, to_status, changed_by, note) VALUES (?,?,?,?,?)',
+      [req.params.id, before.status, status, req.user.id, note || null]);
+    audit(req.user.id, 'order.status', 'order', req.params.id, before, { status }, req.ip);
+    res.json({ data: get('SELECT * FROM orders WHERE id = ?', [req.params.id]) });
+  } catch (e) { next(e); }
+});
+
+// ── Shipments (logistics) ──────────────────────────────────────────────────
+const shipSchema = z.object({
+  carrier_company_id: z.number().int(), vehicle_id: z.number().int().nullable().optional(),
+  pickup_address: z.string().optional(), drop_address: z.string().optional(),
+  pickup_governorate_id: z.number().int().nullable().optional(), drop_governorate_id: z.number().int().nullable().optional(),
+  cargo: z.string().optional(),
+});
+router.post('/orders/:id/shipments', authRequired, validate(shipSchema), (req, res, next) => {
+  try {
+    const order = get('SELECT * FROM orders WHERE id = ?', [req.params.id]);
+    if (!order) throw notFound('Order');
+    const d = req.validated;
+    const otp = String(Math.floor(100000 + Math.random() * 900000));
+    const otpHash = crypto.createHash('sha256').update(otp).digest('hex');
+    const { id } = run(`INSERT INTO shipments (order_id, carrier_company_id, vehicle_id, pickup_address, drop_address, pickup_governorate_id, drop_governorate_id, cargo, status, otp_hash)
+      VALUES (?,?,?,?,?,?,?,?,?,?)`,
+      [order.id, d.carrier_company_id, d.vehicle_id || null, d.pickup_address || null, d.drop_address || null, d.pickup_governorate_id || null, d.drop_governorate_id || null, d.cargo || null, 'booked', otpHash]);
+    run('INSERT INTO shipment_events (shipment_id, status, created_by) VALUES (?,?,?)', [id, 'booked', req.user.id]);
+    audit(req.user.id, 'shipment.create', 'shipment', id, null, d, req.ip);
+    // OTP is returned once to the buyer side (in production: via notification/SMS).
+    res.status(201).json({ data: { ...get('SELECT * FROM shipments WHERE id = ?', [id]), delivery_otp: otp } });
+  } catch (e) { next(e); }
+});
+router.get('/shipments', authRequired, (req, res) => {
+  const { page, limit } = pagination(req);
+  const total = query('SELECT COUNT(*) AS c FROM shipments')[0].c;
+  const rows = query('SELECT * FROM shipments ORDER BY id DESC LIMIT ? OFFSET ?', [limit, (page - 1) * limit]);
+  paged(res, rows, total, page, limit);
+});
+router.post('/shipments/:id/events', authRequired, (req, res, next) => {
+  try {
+    const { status, note } = z.object({ status: z.string().min(1), note: z.string().optional() }).parse(req.body);
+    const s = get('SELECT * FROM shipments WHERE id = ?', [req.params.id]);
+    if (!s) throw notFound('Shipment');
+    run('UPDATE shipments SET status = ?, updated_at = datetime(\'now\') WHERE id = ?', [status, req.params.id]);
+    run('INSERT INTO shipment_events (shipment_id, status, note, created_by) VALUES (?,?,?,?)', [req.params.id, status, note || null, req.user.id]);
+    audit(req.user.id, 'shipment.event', 'shipment', req.params.id, { status: s.status }, { status }, req.ip);
+    res.json({ data: get('SELECT * FROM shipments WHERE id = ?', [req.params.id]) });
+  } catch (e) { next(e); }
+});
+router.post('/shipments/:id/proof', authRequired, (req, res, next) => {
+  try {
+    const { otp } = z.object({ otp: z.string().min(4) }).parse(req.body);
+    const s = get('SELECT * FROM shipments WHERE id = ?', [req.params.id]);
+    if (!s) throw notFound('Shipment');
+    const ok = s.otp_hash === crypto.createHash('sha256').update(otp).digest('hex');
+    run('INSERT INTO delivery_proofs (shipment_id, proof_type, verified) VALUES (?,?,?)', [req.params.id, 'otp', ok ? 1 : 0]);
+    if (!ok) throw badRequest('Invalid OTP');
+    run('UPDATE shipments SET status = \'delivered\', updated_at = datetime(\'now\') WHERE id = ?', [req.params.id]);
+    run('INSERT INTO shipment_events (shipment_id, status, created_by) VALUES (?,?,?)', [req.params.id, 'delivered', req.user.id]);
+    audit(req.user.id, 'shipment.proof', 'shipment', req.params.id, null, { otp_verified: true }, req.ip);
+    res.json({ data: { verified: true, shipment: get('SELECT * FROM shipments WHERE id = ?', [req.params.id]) } });
+  } catch (e) { next(e); }
+});
+
+// ── Notifications ──────────────────────────────────────────────────────────
+router.get('/notifications', authRequired, (req, res) => {
+  const { page, limit } = pagination(req);
+  const total = query('SELECT COUNT(*) AS c FROM notifications WHERE user_id = ?', [req.user.id])[0].c;
+  const rows = query('SELECT * FROM notifications WHERE user_id = ? ORDER BY id DESC LIMIT ? OFFSET ?', [req.user.id, limit, (page - 1) * limit]);
+  paged(res, rows, total, page, limit);
+});
+router.patch('/notifications/:id/read', authRequired, (req, res, next) => {
+  try {
+    run('UPDATE notifications SET is_read = 1 WHERE id = ? AND user_id = ?', [req.params.id, req.user.id]);
+    res.json({ data: { ok: true } });
+  } catch (e) { next(e); }
+});
+
+module.exports = router;

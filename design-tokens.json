@@ -1,0 +1,75 @@
+{
+  "$schema": "https://json.schemastore.org/design-tokens",
+  "meta": {
+    "name": "INDUSTRIX Design Tokens",
+    "version": "1.0.0",
+    "source": "industrx-professional-logo.png (1920x1920) + legacy styles.css :root",
+    "note": "Single source of truth. Web, Admin and Flutter MUST consume these values. Do not invent colors."
+  },
+  "color": {
+    "brand": {
+      "navy": { "value": "#0A2A5E", "usage": "Primary dark. Headers, hero, footer. White text on it passes AA (13.95:1)." },
+      "navy2": { "value": "#124A8C", "usage": "Gradient partner with navy. White text passes (8.81:1)." },
+      "blue": { "value": "#0066BB", "usage": "Primary action / links on light. White text on it passes (5.80:1). Blue text on white passes (5.80:1)." },
+      "sky": { "value": "#22BBFF", "usage": "Accent ONLY on navy/dark surfaces or decorative graphics. NEVER white text on sky (2.18:1 FAIL). NEVER sky text on light background." },
+      "cyan": { "value": "#38BDF8", "usage": "Secondary accent on dark surfaces only." }
+    },
+    "semantic": {
+      "success": { "value": "#15803D", "bg": "#DCFCE7", "textOnBg": "#14532D" },
+      "warning": { "value": "#B45309", "bg": "#FEF3C7", "textOnBg": "#92400E" },
+      "danger": { "value": "#B91C1C", "bg": "#FEE2E2", "textOnBg": "#991B1B" },
+      "info": { "value": "#0369A1", "bg": "#E0F2FE", "textOnBg": "#075985" }
+    },
+    "light": {
+      "background": "#F3F5F9",
+      "surface": "#FFFFFF",
+      "surfaceElevated": "#FFFFFF",
+      "border": "#E5E9F0",
+      "textPrimary": "#0F172A",
+      "textSecondary": "#475569",
+      "textMuted": "#475569",
+      "inputBg": "#FFFFFF"
+    },
+    "dark": {
+      "background": "#0C1526",
+      "surface": "#131F36",
+      "surfaceElevated": "#1A2A4A",
+      "border": "#22314E",
+      "textPrimary": "#E8EEF8",
+      "textSecondary": "#93A5C4",
+      "textMuted": "#93A5C4",
+      "inputBg": "#0F1A2E"
+    },
+    "contrastRules": [
+      "textSecondary on light MUST be #475569 (7.58:1 on white). Legacy #64748B on #F3F5F9 is 4.36:1 and FAILS AA for body text — do not use for small text.",
+      "White text is allowed only on navy, navy2, blue, success, warning-dark, danger, info-dark. Never on sky, light gray, or brand gradients without a scrim.",
+      "Status is never conveyed by color alone — always pair with icon + text label.",
+      "Text over images/gradients requires an overlay scrim guaranteeing AA contrast."
+    ]
+  },
+  "typography": {
+    "fontFamily": { "value": "'Cairo', 'Segoe UI', system-ui, sans-serif", "note": "Cairo covers Arabic + Latin. Loaded from Google Fonts in web; bundled in Flutter." },
+    "scale": {
+      "display": { "fontSize": "28px", "lineHeight": "1.3", "weight": 800 },
+      "title": { "fontSize": "20px", "lineHeight": "1.4", "weight": 800 },
+      "heading": { "fontSize": "16px", "lineHeight": "1.5", "weight": 700 },
+      "body": { "fontSize": "14px", "lineHeight": "1.7", "weight": 400 },
+      "bodyStrong": { "fontSize": "14px", "lineHeight": "1.7", "weight": 700 },
+      "caption": { "fontSize": "12px", "lineHeight": "1.6", "weight": 600 },
+      "small": { "fontSize": "11px", "lineHeight": "1.5", "weight": 600 }
+    }
+  },
+  "spacing": { "value": "4px", "scale": [0, 4, 8, 12, 16, 20, 24, 32, 40, 48] },
+  "radius": { "sm": "8px", "md": "12px", "lg": "16px", "xl": "24px", "pill": "999px" },
+  "shadow": {
+    "sm": "0 2px 8px rgba(10,42,94,0.08)",
+    "md": "0 4px 18px rgba(10,42,94,0.10)",
+    "lg": "0 10px 34px rgba(10,42,94,0.16)"
+  },
+  "layout": {
+    "webMaxWidth": "1280px",
+    "adminSidebar": "260px",
+    "mobileMaxWidth": "430px",
+    "touchTargetMin": "44px"
+  }
+}

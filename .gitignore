@@ -1,0 +1,7 @@
+node_modules/
+backend/data/
+backend/*.db
+*.log
+.DS_Store
+mobile/.dart_tool/
+mobile/build/
