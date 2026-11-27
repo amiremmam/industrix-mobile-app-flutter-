@@ -11,7 +11,7 @@ const { hashPassword } = require('../src/auth');
 const LEGACY = path.join(__dirname, '..', '..', 'industrix.db');
 const db = getDb();
 
-function upsert(sql, params) { db.prepare(sql).run(...params); }
+function upsert(sql, params) { db.prepare(sql + ' ON CONFLICT DO NOTHING').run(...params); }
 
 async function main() {
   // ── Roles & permissions ──────────────────────────────────────────────
@@ -26,7 +26,7 @@ async function main() {
     ['buyer', 'مشترون', 'Buyers', 'General buyers'],
   ];
   for (const [key, ar, en, desc] of roles)
-    upsert('INSERT OR IGNORE INTO roles (key, name_ar, name_en, description) VALUES (?,?,?,?)', [key, ar, en, desc]);
+    upsert('INSERT INTO roles (key, name_ar, name_en, description) VALUES (?,?,?,?)', [key, ar, en, desc]);
   const perms = [
     ['users.manage', 'إدارة المستخدمين', 'Manage users'],
     ['companies.verify', 'اعتماد الشركات', 'Verify companies'],
@@ -39,7 +39,7 @@ async function main() {
     ['settings.manage', 'إدارة الإعدادات', 'Manage settings'],
   ];
   for (const [key, ar, en] of perms)
-    upsert('INSERT OR IGNORE INTO permissions (key, name_ar, name_en) VALUES (?,?,?)', [key, ar, en]);
+    upsert('INSERT INTO permissions (key, name_ar, name_en) VALUES (?,?,?)', [key, ar, en]);
   const rolePerms = {
     super_admin: perms.map(p => p[0]),
     staff: ['taxonomy.manage', 'products.manage', 'offers.manage', 'services.manage', 'reports.view'],
@@ -49,7 +49,7 @@ async function main() {
     const r = get('SELECT id FROM roles WHERE key = ?', [role]);
     for (const p of list) {
       const perm = get('SELECT id FROM permissions WHERE key = ?', [p]);
-      upsert('INSERT OR IGNORE INTO role_permissions (role_id, permission_id) VALUES (?,?)', [r.id, perm.id]);
+      upsert('INSERT INTO role_permissions (role_id, permission_id) VALUES (?,?)', [r.id, perm.id]);
     }
   }
 
@@ -70,18 +70,18 @@ async function main() {
   const govIds = {};
   govs.forEach(([ar, en], i) => {
     const code = 'EG-' + String(i + 1).padStart(2, '0');
-    upsert('INSERT OR IGNORE INTO governorates (country_id, code, name_ar, name_en) VALUES (?,?,?,?)', [egypt.id, code, ar, en]);
+    upsert('INSERT INTO governorates (country_id, code, name_ar, name_en) VALUES (?,?,?,?)', [egypt.id, code, ar, en]);
     govIds[ar] = get('SELECT id FROM governorates WHERE country_id=? AND code=?', [egypt.id, code]).id;
   });
   const cities = [['العاشر من رمضان', 'القاهرة'], ['مدينة العبور', 'القاهرة'], ['السادس من أكتوبر', 'الجيزة'], ['مدينة بدر', 'القاهرة'], ['المنطقة الصناعية الثالثة', 'الشرقية']];
   for (const [city, gov] of cities)
-    upsert('INSERT OR IGNORE INTO cities (governorate_id, name_ar, name_en) VALUES (?,?,?)', [govIds[gov], city, city]);
+    upsert('INSERT INTO cities (governorate_id, name_ar, name_en) VALUES (?,?,?)', [govIds[gov], city, city]);
 
   // ── Units & currencies ─────────────────────────────────────────────────
   for (const [key, ar, en] of [['piece', 'قطعة', 'Piece'], ['meter', 'متر', 'Meter'], ['liter', 'لتر', 'Liter'], ['kg', 'كجم', 'Kg'], ['ton', 'طن', 'Ton'], ['set', 'طقم', 'Set'], ['barrel', 'برميل', 'Barrel'], ['line', 'خط', 'Line']])
-    upsert('INSERT OR IGNORE INTO units (key, name_ar, name_en) VALUES (?,?,?)', [key, ar, en]);
+    upsert('INSERT INTO units (key, name_ar, name_en) VALUES (?,?,?)', [key, ar, en]);
   for (const [code, ar, en] of [['EGP', 'جنيه مصري', 'Egyptian Pound'], ['USD', 'دولار أمريكي', 'US Dollar'], ['EUR', 'يورو', 'Euro'], ['SAR', 'ريال سعودي', 'Saudi Riyal']])
-    upsert('INSERT OR IGNORE INTO currencies (code, name_ar, name_en) VALUES (?,?,?)', [code, ar, en]);
+    upsert('INSERT INTO currencies (code, name_ar, name_en) VALUES (?,?,?)', [code, ar, en]);
 
   // ── Taxonomy schemes (6) ───────────────────────────────────────────────
   const schemes = [
@@ -93,7 +93,7 @@ async function main() {
     ['requirement', 'احتياجات المصانع', 'Industrial Requirements', 'Factory needs taxonomy'],
   ];
   for (const [key, ar, en, desc] of schemes)
-    upsert('INSERT OR IGNORE INTO taxonomy_schemes (key, name_ar, name_en, description) VALUES (?,?,?,?)', [key, ar, en, desc]);
+    upsert('INSERT INTO taxonomy_schemes (key, name_ar, name_en, description) VALUES (?,?,?,?)', [key, ar, en, desc]);
 
   // ── Legacy import: taxonomy (654) + brands (271) ───────────────────────
   let importedNodes = 0, importedBrands = 0;
@@ -104,15 +104,15 @@ async function main() {
     const idMap = new Map();
     for (const n of nodes) {
       const parent = n.parent_id ? (idMap.get(n.parent_id) || null) : null;
-      const r = db.prepare(`INSERT OR IGNORE INTO taxonomy_nodes (scheme_id, parent_id, code, level, name_ar, name_en, sort_order)
-        VALUES (?,?,?,?,?,?,?)`).run(productScheme.id, parent, n.code, n.level, n.label_ar, n.label_en || null, n.sort_order || 0);
+      const r = db.prepare(`INSERT INTO taxonomy_nodes (scheme_id, parent_id, code, level, name_ar, name_en, sort_order)
+        VALUES (?,?,?,?,?,?,?) ON CONFLICT DO NOTHING`).run(productScheme.id, parent, n.code, n.level, n.label_ar, n.label_en || null, n.sort_order || 0);
       const existing = get('SELECT id FROM taxonomy_nodes WHERE scheme_id=? AND code=?', [productScheme.id, n.code]);
       idMap.set(n.id, existing.id);
       if (r.changes) importedNodes++;
     }
     const brands = legacy.prepare('SELECT * FROM brands ORDER BY id').all();
     for (const b of brands) {
-      const r = db.prepare('INSERT OR IGNORE INTO brands (name, name_en, country, website) VALUES (?,?,?,?)')
+      const r = db.prepare('INSERT INTO brands (name, name_en, country, website) VALUES (?,?,?,?) ON CONFLICT DO NOTHING')
         .run(b.name, b.name_en || null, b.country || null, b.website || null);
       if (r.changes) importedBrands++;
     }
@@ -121,7 +121,7 @@ async function main() {
     for (const l of links) {
       const nodeId = idMap.get(l.node_id);
       const brand = get('SELECT id FROM brands WHERE name = ?', [legacy.prepare('SELECT name FROM brands WHERE id=?').get(l.brand_id)?.name]);
-      if (nodeId && brand) upsert('INSERT OR IGNORE INTO taxonomy_node_brands (node_id, brand_id) VALUES (?,?)', [nodeId, brand.id]);
+      if (nodeId && brand) upsert('INSERT INTO taxonomy_node_brands (node_id, brand_id) VALUES (?,?)', [nodeId, brand.id]);
     }
     legacy.close();
   }
@@ -195,10 +195,10 @@ async function main() {
   }
 
   // ── Default settings + translations ────────────────────────────────────
-  upsert('INSERT OR IGNORE INTO settings (key, value) VALUES (?,?)', ['vat_rate', '0.14']);
-  upsert('INSERT OR IGNORE INTO settings (key, value) VALUES (?,?)', ['platform_name', 'INDUSTRIX']);
+  upsert('INSERT INTO settings (key, value) VALUES (?,?)', ['vat_rate', '0.14']);
+  upsert('INSERT INTO settings (key, value) VALUES (?,?)', ['platform_name', 'INDUSTRIX']);
   for (const [key, ar, en] of [['app_name', 'INDUSTRIX', 'INDUSTRIX'], ['tagline', 'السوق الصناعي المتكامل', 'The Integrated Industrial Market'], ['search_placeholder', 'ابحث عن منتج أو خدمة أو شركة…', 'Search products, services, companies…']])
-    upsert('INSERT OR IGNORE INTO translations (namespace, key, ar, en) VALUES (?,?,?,?)', ['ui', key, ar, en]);
+    upsert('INSERT INTO translations (namespace, key, ar, en) VALUES (?,?,?,?)', ['ui', key, ar, en]);
 
   console.log('seed complete. Demo logins: admin@industrix.local / Admin123! (and factory/supplier/installer/logistics @demo.local)');
   close();

@@ -11,8 +11,8 @@ CREATE TABLE IF NOT EXISTS rfqs (
   delivery_address TEXT,
   needed_by TEXT,
   status TEXT NOT NULL DEFAULT 'draft',
-  created_at TEXT NOT NULL DEFAULT (datetime('now')),
-  updated_at TEXT NOT NULL DEFAULT (datetime('now')),
+  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
   deleted_at TEXT
 );
 CREATE TABLE IF NOT EXISTS rfq_items (
@@ -43,8 +43,8 @@ CREATE TABLE IF NOT EXISTS quotes (
   created_by INTEGER REFERENCES users(id),
   validity_days INTEGER,
   status TEXT NOT NULL DEFAULT 'submitted',
-  created_at TEXT NOT NULL DEFAULT (datetime('now')),
-  updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 CREATE TABLE IF NOT EXISTS quote_lines (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -77,8 +77,8 @@ CREATE TABLE IF NOT EXISTS orders (
   discount_total NUMERIC(14,2) NOT NULL DEFAULT 0,
   grand_total NUMERIC(14,2) NOT NULL DEFAULT 0,
   status TEXT NOT NULL DEFAULT 'confirmed',
-  created_at TEXT NOT NULL DEFAULT (datetime('now')),
-  updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 CREATE TABLE IF NOT EXISTS order_items (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -95,7 +95,7 @@ CREATE TABLE IF NOT EXISTS order_status_history (
   to_status TEXT NOT NULL,
   changed_by INTEGER REFERENCES users(id),
   note TEXT,
-  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 CREATE TABLE IF NOT EXISTS payments (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -104,7 +104,7 @@ CREATE TABLE IF NOT EXISTS payments (
   currency TEXT NOT NULL DEFAULT 'EGP',
   method TEXT,
   status TEXT NOT NULL DEFAULT 'pending',
-  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 CREATE INDEX IF NOT EXISTS idx_rfqs_buyer ON rfqs(buyer_company_id);
 CREATE INDEX IF NOT EXISTS idx_rfqs_status ON rfqs(status);

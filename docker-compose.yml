@@ -1,0 +1,36 @@
+# INDUSTRIX — local/production stack (Phase 8/10)
+# Usage: docker compose up -d postgres   # PostgreSQL for cutover testing
+#        docker compose up --build       # full stack (backend + PG)
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: industrix
+      POSTGRES_USER: industrix
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-change-me}
+    ports:
+      - "5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U industrix"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+  backend:
+    build: ./backend
+    environment:
+      PORT: "4000"
+      DATABASE_PATH: /data/industrix.db
+      JWT_SECRET: ${JWT_SECRET:-change-me-in-production}
+      UPLOAD_DIR: /data/uploads
+    ports:
+      - "4000:4000"
+    volumes:
+      - backenddata:/data
+    depends_on:
+      postgres:
+        condition: service_healthy
+volumes:
+  pgdata:
+  backenddata:

@@ -31,7 +31,7 @@ function rotateSession(rawToken, req) {
   const hash = crypto.createHash('sha256').update(rawToken).digest('hex');
   const s = get('SELECT * FROM sessions WHERE refresh_token_hash = ? AND revoked_at IS NULL', [hash]);
   if (!s || new Date(s.expires_at) < new Date()) throw unauthorized('Invalid or expired session');
-  run('UPDATE sessions SET revoked_at = datetime(\'now\') WHERE id = ?', [s.id]);
+  run('UPDATE sessions SET revoked_at = CURRENT_TIMESTAMP WHERE id = ?', [s.id]);
   const user = get('SELECT id, email, full_name, status FROM users WHERE id = ?', [s.user_id]);
   if (!user || user.status !== 'active') throw unauthorized('Account inactive');
   const fresh = createSession(user.id, req);
@@ -40,7 +40,7 @@ function rotateSession(rawToken, req) {
 function revokeSession(rawToken) {
   const crypto = require('node:crypto');
   const hash = crypto.createHash('sha256').update(rawToken).digest('hex');
-  run('UPDATE sessions SET revoked_at = datetime(\'now\') WHERE refresh_token_hash = ?', [hash]);
+  run('UPDATE sessions SET revoked_at = CURRENT_TIMESTAMP WHERE refresh_token_hash = ?', [hash]);
 }
 function authRequired(req, res, next) {
   const h = req.headers.authorization || '';

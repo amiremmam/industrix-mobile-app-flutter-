@@ -59,7 +59,7 @@ router.patch('/companies/:id/verify', authRequired, requirePermission('companies
     const { verification_status } = z.object({ verification_status: z.enum(['pending', 'verified', 'rejected']) }).parse(req.body);
     const before = get('SELECT * FROM companies WHERE id = ?', [req.params.id]);
     if (!before) throw notFound('Company');
-    run('UPDATE companies SET verification_status = ?, updated_at = datetime(\'now\') WHERE id = ?', [verification_status, req.params.id]);
+    run('UPDATE companies SET verification_status = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?', [verification_status, req.params.id]);
     const after = get('SELECT * FROM companies WHERE id = ?', [req.params.id]);
     audit(req.user.id, 'company.verify', 'company', req.params.id, before, after, req.ip);
     res.json({ data: after });
@@ -126,7 +126,7 @@ router.patch('/rfqs/:id/status', authRequired, (req, res, next) => {
     const before = get('SELECT * FROM rfqs WHERE id = ?', [req.params.id]);
     if (!before) throw notFound('RFQ');
     assertCompanyAccess(req, before.buyer_company_id);
-    run('UPDATE rfqs SET status = ?, updated_at = datetime(\'now\') WHERE id = ?', [status, req.params.id]);
+    run('UPDATE rfqs SET status = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?', [status, req.params.id]);
     audit(req.user.id, 'rfq.status', 'rfq', req.params.id, before, { status }, req.ip);
     res.json({ data: get('SELECT * FROM rfqs WHERE id = ?', [req.params.id]) });
   } catch (e) { next(e); }
@@ -153,7 +153,7 @@ router.post('/rfqs/:id/quotes', authRequired, validate(quoteSchema), (req, res, 
         [qid, a.kind, a.amount, a.currency, a.note || null]);
       return qid;
     });
-    run('UPDATE rfqs SET status = \'quoted\', updated_at = datetime(\'now\') WHERE id = ? AND status = \'open\'', [rfq.id]);
+    run('UPDATE rfqs SET status = \'quoted\', updated_at = CURRENT_TIMESTAMP WHERE id = ? AND status = \'open\'', [rfq.id]);
     audit(req.user.id, 'quote.create', 'quote', id, null, d, req.ip);
     const buyers = query('SELECT user_id FROM company_members WHERE company_id = ?', [rfq.buyer_company_id]);
     for (const b of buyers) notify(b.user_id, 'quote', 'عرض سعر جديد', 'New quote', rfq.title, rfq.title, 'rfq', rfq.id);
@@ -196,8 +196,8 @@ router.post('/quotes/:id/accept', authRequired, (req, res, next) => {
       for (const l of t.lines) run('INSERT INTO order_items (order_id, description, qty, unit_price, currency) VALUES (?,?,?,?,?)',
         [oid, l.description, l.qty, l.unit_price, l.currency]);
       run('INSERT INTO order_status_history (order_id, from_status, to_status, changed_by) VALUES (?,?,?,?)', [oid, null, 'confirmed', req.user.id]);
-      run('UPDATE quotes SET status = \'accepted\', updated_at = datetime(\'now\') WHERE id = ?', [q.id]);
-      run('UPDATE rfqs SET status = \'awarded\', updated_at = datetime(\'now\') WHERE id = ?', [rfq.id]);
+      run('UPDATE quotes SET status = \'accepted\', updated_at = CURRENT_TIMESTAMP WHERE id = ?', [q.id]);
+      run('UPDATE rfqs SET status = \'awarded\', updated_at = CURRENT_TIMESTAMP WHERE id = ?', [rfq.id]);
       return oid;
     });
     audit(req.user.id, 'order.create', 'order', id, null, { quote_id: q.id, grand_total: t.grand }, req.ip);
@@ -234,7 +234,7 @@ router.patch('/orders/:id/status', authRequired, (req, res, next) => {
     const { status, note } = z.object({ status: z.enum(ORDER_STATUSES), note: z.string().optional() }).parse(req.body);
     const before = get('SELECT * FROM orders WHERE id = ?', [req.params.id]);
     if (!before) throw notFound('Order');
-    run('UPDATE orders SET status = ?, updated_at = datetime(\'now\') WHERE id = ?', [status, req.params.id]);
+    run('UPDATE orders SET status = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?', [status, req.params.id]);
     run('INSERT INTO order_status_history (order_id, from_status, to_status, changed_by, note) VALUES (?,?,?,?,?)',
       [req.params.id, before.status, status, req.user.id, note || null]);
     audit(req.user.id, 'order.status', 'order', req.params.id, before, { status }, req.ip);
@@ -276,7 +276,7 @@ router.post('/shipments/:id/events', authRequired, (req, res, next) => {
     const { status, note } = z.object({ status: z.string().min(1), note: z.string().optional() }).parse(req.body);
     const s = get('SELECT * FROM shipments WHERE id = ?', [req.params.id]);
     if (!s) throw notFound('Shipment');
-    run('UPDATE shipments SET status = ?, updated_at = datetime(\'now\') WHERE id = ?', [status, req.params.id]);
+    run('UPDATE shipments SET status = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?', [status, req.params.id]);
     run('INSERT INTO shipment_events (shipment_id, status, note, created_by) VALUES (?,?,?,?)', [req.params.id, status, note || null, req.user.id]);
     audit(req.user.id, 'shipment.event', 'shipment', req.params.id, { status: s.status }, { status }, req.ip);
     res.json({ data: get('SELECT * FROM shipments WHERE id = ?', [req.params.id]) });
@@ -290,7 +290,7 @@ router.post('/shipments/:id/proof', authRequired, (req, res, next) => {
     const ok = s.otp_hash === crypto.createHash('sha256').update(otp).digest('hex');
     run('INSERT INTO delivery_proofs (shipment_id, proof_type, verified) VALUES (?,?,?)', [req.params.id, 'otp', ok ? 1 : 0]);
     if (!ok) throw badRequest('Invalid OTP');
-    run('UPDATE shipments SET status = \'delivered\', updated_at = datetime(\'now\') WHERE id = ?', [req.params.id]);
+    run('UPDATE shipments SET status = \'delivered\', updated_at = CURRENT_TIMESTAMP WHERE id = ?', [req.params.id]);
     run('INSERT INTO shipment_events (shipment_id, status, created_by) VALUES (?,?,?)', [req.params.id, 'delivered', req.user.id]);
     audit(req.user.id, 'shipment.proof', 'shipment', req.params.id, null, { otp_verified: true }, req.ip);
     res.json({ data: { verified: true, shipment: get('SELECT * FROM shipments WHERE id = ?', [req.params.id]) } });
