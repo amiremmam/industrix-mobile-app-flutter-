@@ -26,7 +26,7 @@ class _RfqScreenState extends State<RfqScreen> {
 
   void _reload() {
     final future = _repo.rfqs();
-    setState(() => _future = future);
+    setState(() { _future = future; });
   }
 
   @override

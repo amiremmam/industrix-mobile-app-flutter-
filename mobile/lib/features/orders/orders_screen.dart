@@ -24,7 +24,7 @@ class _OrdersScreenState extends State<OrdersScreen> {
 
   void _reload() {
     final future = _repo.orders();
-    setState(() => _future = future);
+    setState(() { _future = future; });
   }
 
   @override
