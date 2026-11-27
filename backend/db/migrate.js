@@ -6,7 +6,7 @@ const { getDb, close } = require('../src/db');
 const dir = path.join(__dirname, 'migrations');
 const files = fs.readdirSync(dir).filter(f => f.endsWith('.sql')).sort();
 const db = getDb();
-db.exec(`CREATE TABLE IF NOT EXISTS schema_migrations (version TEXT PRIMARY KEY, applied_at TEXT NOT NULL DEFAULT (datetime('now')));`);
+db.exec(`CREATE TABLE IF NOT EXISTS schema_migrations (version TEXT PRIMARY KEY, applied_at TEXT NOT NULL DEFAULT (CURRENT_TIMESTAMP));`);
 for (const f of files) {
   const version = f.replace(/\.sql$/, '');
   const done = db.prepare('SELECT version FROM schema_migrations WHERE version = ?').get(version);

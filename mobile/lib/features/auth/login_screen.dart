@@ -3,10 +3,10 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../../core/api/api_client.dart';
 import '../../core/l10n/app_strings.dart';
 
-/// Login screen — stores JWT + refresh token securely via SharedPreferences
-/// (migrate to flutter_secure_storage for production).
+/// Login screen — stores JWT + refresh token (migrate to flutter_secure_storage for production).
 class LoginScreen extends StatefulWidget {
-  const LoginScreen({super.key});
+  const LoginScreen({super.key, required this.onLoggedIn});
+  final VoidCallback onLoggedIn;
   @override
   State<LoginScreen> createState() => _LoginScreenState();
 }
@@ -23,7 +23,7 @@ class _LoginScreenState extends State<LoginScreen> {
       final prefs = await SharedPreferences.getInstance();
       await prefs.setString('ix_token', data['accessToken'] as String);
       await prefs.setString('ix_refresh', data['refreshToken'] as String);
-      if (mounted) Navigator.of(context).pop(true);
+      widget.onLoggedIn();
     } catch (e) {
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.toString())));
     } finally {

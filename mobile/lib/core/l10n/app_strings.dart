@@ -20,6 +20,12 @@ abstract class AppStrings {
     'offline': 'تعذر الاتصال بالخادم. تحقق من الإنترنت وحاول مجدداً.',
     'noResults': 'لا توجد نتائج',
     'loading': 'جارٍ التحميل…',
+    'createRfq': 'طلب عرض سعر جديد',
+    'title': 'العنوان',
+    'companyId': 'معرف الشركة',
+    'itemsHint': 'صنف;كمية في كل سطر',
+    'create': 'إنشاء',
+    'saved': 'تم الحفظ',
   };
   static const _en = {
     'appName': 'INDUSTRIX',
@@ -39,6 +45,12 @@ abstract class AppStrings {
     'offline': 'Cannot reach the server. Check your connection and retry.',
     'noResults': 'No results',
     'loading': 'Loading…',
+    'createRfq': 'New RFQ',
+    'title': 'Title',
+    'companyId': 'Company ID',
+    'itemsHint': 'description;qty per line',
+    'create': 'Create',
+    'saved': 'Saved',
   };
   static String get(String key, Locale locale) {
     final map = locale.languageCode == 'en' ? _en : _ar;

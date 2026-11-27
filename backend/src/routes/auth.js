@@ -43,7 +43,7 @@ router.post('/auth/login', validate(loginSchema), async (req, res, next) => {
     if (!user || user.deleted_at) throw unauthorized('Invalid credentials');
     if (user.status !== 'active') throw unauthorized('Account inactive');
     if (!(await verifyPassword(password, user.password_hash))) throw unauthorized('Invalid credentials');
-    run('UPDATE users SET last_login_at = datetime(\'now\') WHERE id = ?', [user.id]);
+    run('UPDATE users SET last_login_at = CURRENT_TIMESTAMP WHERE id = ?', [user.id]);
     const refreshToken = createSession(user.id, req);
     const roles = query('SELECT r.key FROM roles r JOIN user_roles ur ON ur.role_id=r.id WHERE ur.user_id=?', [user.id]).map(r => r.key);
     res.json({ data: { user: { id: user.id, email: user.email, phone: user.phone, full_name: user.full_name, status: user.status, roles }, accessToken: signAccess(user), refreshToken } });
@@ -78,7 +78,7 @@ router.patch('/me', authRequired, (req, res, next) => {
   try {
     const s = z.object({ full_name: z.string().min(2).optional(), locale: z.enum(['ar', 'en']).optional(), theme: z.enum(['light', 'dark', 'system']).optional() }).parse(req.body);
     const before = get('SELECT * FROM users WHERE id = ?', [req.user.id]);
-    run('UPDATE users SET full_name = COALESCE(?, full_name), locale = COALESCE(?, locale), theme = COALESCE(?, theme), updated_at = datetime(\'now\') WHERE id = ?',
+    run('UPDATE users SET full_name = COALESCE(?, full_name), locale = COALESCE(?, locale), theme = COALESCE(?, theme), updated_at = CURRENT_TIMESTAMP WHERE id = ?',
       [s.full_name || null, s.locale || null, s.theme || null, req.user.id]);
     const after = get('SELECT id, email, phone, full_name, status, locale, theme FROM users WHERE id = ?', [req.user.id]);
     audit(req.user.id, 'profile.update', 'user', req.user.id, before, after, req.ip);

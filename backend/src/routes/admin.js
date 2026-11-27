@@ -40,7 +40,7 @@ router.patch('/users/:id/status', authRequired, requirePermission('users.manage'
     const { status } = z.object({ status: z.enum(['active', 'suspended', 'pending']) }).parse(req.body);
     const before = get('SELECT * FROM users WHERE id = ?', [req.params.id]);
     if (!before) throw notFound('User');
-    run('UPDATE users SET status = ?, updated_at = datetime(\'now\') WHERE id = ?', [status, req.params.id]);
+    run('UPDATE users SET status = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?', [status, req.params.id]);
     audit(req.user.id, 'user.status', 'user', req.params.id, before, { status }, req.ip);
     res.json({ data: get('SELECT id, email, phone, full_name, status FROM users WHERE id = ?', [req.params.id]) });
   } catch (e) { next(e); }
@@ -91,7 +91,7 @@ router.get('/settings', (req, res) => {
 router.patch('/settings', authRequired, requirePermission('settings.manage'), (req, res, next) => {
   try {
     const { key, value } = z.object({ key: z.string().min(1), value: z.string() }).parse(req.body);
-    run('INSERT INTO settings (key, value) VALUES (?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value, updated_at=datetime(\'now\')', [key, value]);
+    run('INSERT INTO settings (key, value) VALUES (?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value, updated_at=CURRENT_TIMESTAMP', [key, value]);
     audit(req.user.id, 'settings.update', 'setting', null, null, { key, value }, req.ip);
     res.json({ data: { key, value } });
   } catch (e) { next(e); }

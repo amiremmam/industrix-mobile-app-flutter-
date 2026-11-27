@@ -2,7 +2,7 @@
 -- Portable SQL: runs on SQLite (dev/test) and PostgreSQL (prod).
 CREATE TABLE IF NOT EXISTS schema_migrations (
   version TEXT PRIMARY KEY,
-  applied_at TEXT NOT NULL DEFAULT (datetime('now'))
+  applied_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 CREATE TABLE IF NOT EXISTS countries (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -53,8 +53,8 @@ CREATE TABLE IF NOT EXISTS users (
   locale TEXT NOT NULL DEFAULT 'ar',
   theme TEXT NOT NULL DEFAULT 'system',
   last_login_at TEXT,
-  created_at TEXT NOT NULL DEFAULT (datetime('now')),
-  updated_at TEXT NOT NULL DEFAULT (datetime('now')),
+  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
   deleted_at TEXT
 );
 CREATE TABLE IF NOT EXISTS user_roles (
@@ -82,8 +82,8 @@ CREATE TABLE IF NOT EXISTS companies (
   address TEXT,
   verification_status TEXT NOT NULL DEFAULT 'pending',
   status TEXT NOT NULL DEFAULT 'active',
-  created_at TEXT NOT NULL DEFAULT (datetime('now')),
-  updated_at TEXT NOT NULL DEFAULT (datetime('now')),
+  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
   deleted_at TEXT
 );
 CREATE TABLE IF NOT EXISTS company_members (
@@ -91,7 +91,7 @@ CREATE TABLE IF NOT EXISTS company_members (
   company_id INTEGER NOT NULL REFERENCES companies(id) ON DELETE CASCADE,
   user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
   role_in_company TEXT NOT NULL DEFAULT 'member',
-  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
   UNIQUE(company_id, user_id)
 );
 CREATE TABLE IF NOT EXISTS company_activities (
@@ -117,7 +117,7 @@ CREATE TABLE IF NOT EXISTS sessions (
   ip TEXT,
   expires_at TEXT NOT NULL,
   revoked_at TEXT,
-  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 CREATE TABLE IF NOT EXISTS devices (
   id INTEGER PRIMARY KEY AUTOINCREMENT,

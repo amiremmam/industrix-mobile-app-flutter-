@@ -9,9 +9,9 @@
 | 5 — Web platform | Responsive AR/EN + light/dark, real API flows | ✅ Done (`web/`) |
 | 6 — Flutter app | Clean Architecture, theme, l10n, API client, core screens | ✅ Scaffold done (`mobile/`); **build requires Flutter SDK** (not in sandbox) — run `flutter pub get && flutter run` locally |
 | 7 — Admin dashboard | Stats, users, companies, taxonomy, products, RFQ/orders, audit | ✅ Done (`admin/`) |
-| 8 — DB integration | PG provisioning + prod migrations + seed | ⏳ Next: run migrations on PostgreSQL (SQL is PG-compatible); SQLite remains dev/test |
-| 9 — Testing & QA | API tests, contrast tests, RTL/LTR + theme checklists | ✅ API + contrast tests pass; device/RTL manual QA pending SDK/device |
-| 10 — Deployment & docs | Prod env, backups, monitoring, API/DB docs | ⏳ Documented runbook in `backend/README.md`; infra provisioning pending |
+| 8 — DB integration | PG provisioning + prod migrations + seed | 🔶 Prep done: portable SQL (`CURRENT_TIMESTAMP`, `ON CONFLICT`), `docker-compose.yml` (PG16), `backend/db/PG-CUTOVER.md`; live PG cutover pending infra |
+| 9 — Testing & QA | API tests, contrast tests, RTL/LTR + theme checklists | ✅ 26 tests pass (API + contrast + security/files/RBAC); device/RTL manual QA pending SDK/device |
+| 10 — Deployment & docs | Prod env, backups, monitoring, API/DB docs | 🔶 `Dockerfile` + CI (`.github/workflows/ci.yml`) + runbook done; prod infra pending |
 
 ## Acceptance checklist (mapped to brief §14)
 

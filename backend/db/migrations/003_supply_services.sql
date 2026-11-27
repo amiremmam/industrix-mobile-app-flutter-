@@ -14,8 +14,8 @@ CREATE TABLE IF NOT EXISTS supply_offers (
   valid_until TEXT,
   delivery_place TEXT,
   status TEXT NOT NULL DEFAULT 'active',
-  created_at TEXT NOT NULL DEFAULT (datetime('now')),
-  updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 CREATE TABLE IF NOT EXISTS price_tiers (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -50,8 +50,8 @@ CREATE TABLE IF NOT EXISTS services (
   warranty TEXT,
   rating REAL NOT NULL DEFAULT 0,
   status TEXT NOT NULL DEFAULT 'draft',
-  created_at TEXT NOT NULL DEFAULT (datetime('now')),
-  updated_at TEXT NOT NULL DEFAULT (datetime('now')),
+  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
   deleted_at TEXT
 );
 CREATE TABLE IF NOT EXISTS service_coverage (
