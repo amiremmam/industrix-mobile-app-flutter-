@@ -29,7 +29,12 @@ class BookCarrierSheet extends StatefulWidget {
 }
 
 class _BookCarrierSheetState extends State<BookCarrierSheet> {
+  // Two repositories, deliberately: the carrier DIRECTORY belongs to the catalog
+  // API (CatalogRepository.companies) while BOOKING belongs to trading
+  // (TradingRepository.bookShipment). The first version called _repo.companies()
+  // on TradingRepository, which has no such method — three CI errors.
   late final TradingRepository _repo = TradingRepository(widget.api ?? ApiClient());
+  late final CatalogRepository _catalog = CatalogRepository(widget.api ?? ApiClient());
   Future<Paged>? _carriers;
   int? _selected;
   bool _busy = false;
@@ -42,7 +47,7 @@ class _BookCarrierSheetState extends State<BookCarrierSheet> {
   }
 
   void _reload() {
-    final future = _repo.companies();
+    final future = _catalog.companies();
     setState(() {
       _carriers = future;
       _error = null;
