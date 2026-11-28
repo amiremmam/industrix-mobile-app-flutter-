@@ -58,6 +58,27 @@ class TradingRepository {
 
   Future<Paged> orders({int page = 1}) async => Paged.from(await _api.getEnvelope('/orders?page=$page&limit=20'));
 
+  /// One order with its items, status history and shipments.
+  Future<Map<String, dynamic>> order(int id) async => (await _api.get('/orders/$id')) as Map<String, dynamic>;
+
+  /// Shipments visible to the caller (scoped server-side by company).
+  Future<Paged> shipments({int page = 1}) async => Paged.from(await _api.getEnvelope('/shipments?page=$page&limit=20'));
+
+  /// Book a carrier for an order. Only an officer of a trading party may do this.
+  Future<Map<String, dynamic>> bookShipment(int orderId, Map<String, dynamic> body) async =>
+      (await _api.post('/orders/$orderId/shipments', body)) as Map<String, dynamic>;
+
+  /// Progress a shipment. `delivered` is intentionally absent: it is reached only
+  /// through [confirmDelivery], which needs the recipient's OTP.
+  Future<Map<String, dynamic>> shipmentEvent(int shipmentId, String status, {String? note}) async =>
+      (await _api.post('/shipments/$shipmentId/events', {'status': status, if (note != null) 'note': note}))
+          as Map<String, dynamic>;
+
+  /// Confirm receipt with the delivery code. The server refuses this for anyone
+  /// who is not the receiving company.
+  Future<Map<String, dynamic>> confirmDelivery(int shipmentId, String otp) async =>
+      (await _api.post('/shipments/$shipmentId/proof', {'otp': otp})) as Map<String, dynamic>;
+
   Future<Map<String, dynamic>> createRfq(Map<String, dynamic> body) async =>
       (await _api.post('/rfqs', body)) as Map<String, dynamic>;
 
