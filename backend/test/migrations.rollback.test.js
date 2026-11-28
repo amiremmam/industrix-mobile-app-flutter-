@@ -27,7 +27,13 @@ const repoRoot = path.join(backendDir, '..');
 // The last release that predates the current migration set. Pinned by hash so the
 // test means the same thing forever; if it ever becomes unreachable the test
 // fails loudly rather than silently skipping.
-const PREVIOUS_RELEASE = '81084a4';
+//
+// The hash was 81084a4 until history was rewritten to purge the legacy
+// industrix.db from every commit (git-filter-repo). Every commit id after the
+// original upload changed; eac353b is the same commit by content and subject
+// ("docs: STATUS.md points at the final green run 46129582835"). If history is
+// ever rewritten again, re-resolve by subject rather than by hash.
+const PREVIOUS_RELEASE = 'eac353b';
 
 function git(args) {
   return execSync(`git ${args}`, { cwd: repoRoot, encoding: 'utf8', stdio: ['pipe', 'pipe', 'pipe'] });
