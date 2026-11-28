@@ -83,15 +83,43 @@ the per-variable owner table live in `docs/10-secrets-and-environments.md`.
 - **Smoke-test failure after deploy:** roll traffic back to the previous revision
   (the documented manual step), then investigate.
 
-This policy has been **reviewed against the migrations in this repository** but
-**not exercised against a live service** — **pending owner resource**.
+### 10.4.1 The policy is now tested, not just written
 
-## 10.5 Known gap: image never built in CI
+| Claim | Status |
+|---|---|
+| Every migration is non-destructive | **passed locally + passed CI** — `backend/test/migrations.rollback.test.js` rejects `DROP TABLE`, `DROP COLUMN`, `TRUNCATE`, `RENAME` and `ALTER COLUMN … TYPE` in any migration file |
+| The previous release still works on the new schema | **passed CI** — commit `81084a4` is extracted from git, booted against a schema built by today's migrations, seeded, and driven through login, `/me`, `/rfqs`, `/orders`, `/companies`, `/notifications` and `/admin/stats` |
+| The test can actually fail | **verified locally** — renaming `users.email` makes login fail; renaming `users.account_type` leaves every status at `200` while the field silently disappears, which is why the payload shape is asserted too |
+| Rollback exercised against a live service | **pending owner resource** |
 
-The Docker image has not been built by CI on this branch. `deploy-backend.yml`
-builds it, but that workflow has never run, so a Dockerfile defect would currently
-be discovered *during* the first real deploy. This is an honest limitation, not a
-closed item.
+The second row matters more than it looks. A rename does not always raise: SQLite
+can return `NULL` and the serialiser then drops the field, so a status-code-only
+check would have passed a schema change that silently broke a client. The first
+version of this test did exactly that and was only caught by deliberately
+sabotaging the migration.
+
+CI includes `fetch-depth: 0` for this reason, and sets `REQUIRE_ROLLBACK_TEST=1`
+so the test cannot silently skip if full history is ever unavailable.
+
+## 10.5 The image is now built and booted in CI
+
+`deploy-backend.yml` builds the image, but that workflow has never run — so until
+now a Dockerfile defect would have surfaced during the first real deploy. The
+`docker` job in `ci.yml` closes that gap on every push:
+
+| Check | Status |
+|---|---|
+| Image builds from the repository root, as the deploy does | **passed CI** |
+| Runs as non-root uid `10001` | **passed CI** |
+| Dev dependencies absent (and the check can distinguish *absent* from *probe failed*) | **passed CI** |
+| `NODE_ENV=production` with no configuration exits non-zero with a config refusal | **passed CI** — verified locally first (`exit 1`) |
+| Container serves `/api/v1/health` `200` while `/ready` answers `503` on an unreachable database | **passed CI** — verified locally first |
+| Image pushed to Artifact Registry / runs on Cloud Run | **pending owner resource** |
+
+A `NODE_ENV=production` container with a *dead* database still boots and serves
+`/health`, which is deliberate: Cloud Run uses `/ready` for traffic gating, so a
+database outage must not get every revision killed. That split is now a test
+rather than a comment.
 
 ## 10.6 Not executed — stated plainly
 

@@ -47,19 +47,23 @@ resources this work does not have. Nothing below records them as done.
 
 | Area | Status | Where the evidence is |
 |---|---|---|
-| Backend API (`/api/v1`) | **passed CI** — 123 tests on SQLite (118 before the fifth pass) | `Backend (SQLite + PostgreSQL parity)` |
+| Backend API (`/api/v1`) | **passed CI** — 129 tests on SQLite (118 before the fifth pass) | `Backend (SQLite + PostgreSQL parity)` |
 | PostgreSQL portability | **passed CI** — 37 tests on a real PG 16.4 server, run twice against one database; 42/42 on PGlite locally | `Backend on a real PostgreSQL 16 service` |
 | Migrations | **passed CI** — apply to empty DB, then `0 applied, 6 skipped` | same job, step 7 |
 | Seed | **passed CI** — re-runnable, imports 0 nodes on second run | same job, step 8 |
 | Data durability | **passed CI** — survives a backend restart, read back over HTTP | same job, step 10 |
 | Double-accept race | **passed CI** — 8 concurrent accepts → 1 order + 7 × 409 | same job, step 11 |
-| Authorisation / isolation | **passed CI** — 33 cases (28 before the fifth pass), per-object, DB side effects asserted | `backend/test/isolation.test.js` |
+| Authorisation / isolation | **passed CI** — 34 cases (28 before the fifth pass), per-object, DB side effects asserted | `backend/test/isolation.test.js` |
 | Production config guards | **passed CI** — refuses insecure config at boot, incl. storage driver | `backend/test/config.test.js` |
 | Dependency audit | **passed CI** — `npm audit --audit-level=high` | backend job |
 | Flutter analyze + tests | **passed CI** — 10 widget tests + 3 new unit tests, analyze clean | `Flutter (analyze + tests + dev APK)` |
 | Flutter installable artifact | **passed CI** — *dev-flavor APK, debug-signed* | artifact `app-dev-debug.apk` |
 | Signed release AAB | **code exists** — manual workflow, never produced | `release-android.yml` |
-| Docker image | **code exists** — never built in CI, never run | `backend/Dockerfile` |
+| Docker image | **passed CI** — built, booted, non-root, and proven fail-closed on every push | `Docker image (build, boot, fail-closed)` |
+| Restore drill | **passed CI** — dump → restore → 59 tables compared → app serves from the restored copy | `postgres` job, *Restore drill* step |
+| Rollback safety | **passed CI** — previous release boots and serves on today's schema | `backend/test/migrations.rollback.test.js` |
+| Rate limiting | **passed locally + CI** — 429 behaviour, forged header rejected, one-hop trust asserted | `backend/test/limits.test.js` |
+| Latency baseline | **passed locally** — p50/p95 measured on SQLite and PostgreSQL; **not a capacity figure** | `docs/12-performance-baseline.md` |
 | Deploy pipeline | **code exists** — fail-closed, pinned secrets, migrate-before-traffic | `deploy-backend.yml` |
 | Live Staging | **pending owner resource** — no URL | — |
 | Production | **pending owner resource** — needs explicit authorisation | — |
@@ -86,7 +90,7 @@ resources this work does not have. Nothing below records them as done.
 
 ## Security findings from this run
 
-**Thirty-seven defects** were found and fixed — ten in the first pass, seven more
+**Thirty-eight defects** were found and fixed — ten in the first pass, seven more
 after an external read-only audit of `f54a3bb`, six more from a second audit aimed
 at shipping and delivery, six more from a third audit of the Flutter client, and
 eight more from a fourth audit aimed at authentication and data exposure.
@@ -170,7 +174,15 @@ this repo and is now genuinely closed here):
 37. demo credentials were printed in the web hint and pre-filled in the admin
     login form
 
-Items 11–24 are covered by `backend/test/isolation.test.js` (now 33 cases), which
+**Sixth pass** (the OTP hash, found while closing a known-unfixed item):
+
+38. every shipment read used `SELECT *` / `SELECT s.*` and returned `otp_hash`.
+    A six-digit OTP under unsalted sha256 is recoverable by brute force in well
+    under a second, so this was equivalent to publishing the delivery code. Fixed
+    with `projectShipment()` on all six read paths; the test that proves it fails
+    against the previous code.
+
+Items 11–24 are covered by `backend/test/isolation.test.js` (now 34 cases), which
 asserts the **database side effect** as well as the HTTP status, and which builds
 its own companies per scenario rather than reusing demo accounts.
 
@@ -198,14 +210,15 @@ vulnerabilities".
 
 - Accepting a **foreign** quote returns `403` where the object layer returns `404`.
   The write is blocked and no order exists, but the status is inconsistent.
+- **The OTP proof endpoint has no dedicated rate-limit bucket** (it shares the
+  600/min general budget). Changing auth limits is a product decision, so it is
+  recorded rather than silently tightened — `docs/12-performance-baseline.md` §12.2.
 - **Web and admin clients cannot sign in to a production backend.** Production
   runs `AUTH_MODE=firebase`, and both clients still POST passwords to
   `/auth/login` and `/auth/register`, which that mode refuses with `400`. Verified
   against a production-mode server: password sign-in is disabled, so the browser
   clients have no working sign-in path until they adopt the Firebase Web SDK (or a
   reviewed alternative). Deliberately **not** fixed by relaxing `AUTH_MODE`.
-- `otp_hash` is still selected by `SELECT *` on shipment reads and is not stripped
-  from the response.
 - `filePath()` returns a local disk path; it is not a signed, expiring URL.
 - Web and admin keep tokens in `localStorage`; rate limiting is per instance, not
   shared. Both are design changes, not patches, and are **unproven rather than

@@ -88,17 +88,54 @@ the owner's cloud account.
 | Claim | Status |
 |---|---|
 | Backup policy is documented | **code exists** — `docs/10-secrets-and-environments.md` |
-| A restore was actually executed | **NOT EXECUTED** |
+| A restore was actually executed | **passed CI** — run `46143073302`, job *Backend on a real PostgreSQL 16 service*, step *Restore drill* |
+| Restore verified against managed cloud PostgreSQL | **pending owner resource** |
+| Point-in-time recovery / WAL archiving tested | **NOT EXECUTED** |
 
-The restore drill has **not** been run. It is recorded as an open item in
-`docs/phase-10-deployment-readiness.md`. No claim is made that backups work.
+### What the drill actually does (executed in CI on every push)
+
+`pg_dump --format=custom` of the migrated **and seeded** database, then
+`pg_restore` into a brand-new database, then:
+
+1. every table's row count compared in both directions — all **59** tables, of
+   which **41** hold rows;
+2. constraint count (**456**) and index count (**107**) compared — a restore that
+   silently drops keys fails;
+3. an orphan check on `order_items`;
+4. **the application itself booted against the restored database** and required to
+   answer `/api/v1/ready` with `200` and to return products.
+
+The drill refuses to pass vacuously: fewer than 20 non-empty tables is a failure,
+and a count query that returns anything non-numeric is treated as a query failure
+rather than a row count of zero.
+
+### What this does NOT establish
+
+- **Not a managed-provider restore.** It is a logical dump between two databases
+  on one CI machine. Supabase's retention, PITR, region failover and RPO/RTO are
+  unverified — **pending owner resource**.
+- **No WAL/physical backup test.** `pg_basebackup` and PITR were never exercised.
+- **No off-site copy.** Nothing was restored to a second host or region.
+
+The client runs inside `postgres:16.4-alpine`, the same image as the server, so a
+client/server version mismatch cannot mask a real failure.
+
+### How this was made honest
+
+The first three attempts at this step failed and each failure taught something
+that is now encoded above: `pg_dump` was not installed on the runner; the client
+was then run from the server image with `--network host`; and the row-count loop
+reported zero for a populated database because `docker run -i` consumed the
+`while read` loop's stdin. The last one is the reason non-numeric counts are now a
+hard failure — an error had been indistinguishable from "no rows".
 
 ---
 
 ## What Phase 8 does not cover
 
 - A managed cloud PostgreSQL instance (Supabase, Cloud SQL) — **pending owner resource**.
-- Backup/restore verification — **NOT EXECUTED**.
+- Backup/restore verification against the *managed* provider — **pending owner resource**
+  (a logical dump/restore between two databases **is** now executed in CI).
 - Any load or performance figure — **NOT EXECUTED**; no numbers are claimed.
 - Two physically separate Staging/Production databases — **pending owner resource**.
 
