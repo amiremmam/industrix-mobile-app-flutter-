@@ -31,11 +31,16 @@ sha256 (arm64-v8a) = 1df4b72ace7afcb4a940af2b04aeae780eaa2804e06aa94e0cd28f0b332
 ```
 Artifact sizes: arm64-v8a 18.9 MB · armeabi-v7a 16.6 MB · x86_64 20.2 MB.
 
-## How to download
-- **Actions** → *Flutter APK* → latest green run → *Artifacts* → `industrix-apk` (zip with 3 APKs + `SHA256SUMS.txt`).
-- **Releases** → tag `apk-<sha>` when the workflow token is allowed to publish
-  (`Settings → Actions → General → Workflow permissions → Read and write`).
-  Release `apk-83ddfa5` already carries the three APKs.
+## How to download (verified)
+Every push to this branch builds and publishes a pre-release tagged `apk-<sha7>`:
+
+- Latest: <https://github.com/amiremmam/industrix-mobile-app-flutter-/releases/tag/apk-78c1d1b>
+  → `industrix-arm64-v8a.apk` (18.9 MB), `industrix-armeabi-v7a.apk` (16.6 MB),
+  `industrix-x86_64.apk` (20.2 MB), `SHA256SUMS.txt`
+- Alternative: **Actions** → *Flutter APK* → latest green run → *Artifacts* → `industrix-apk`.
+
+Publication uses `softprops/action-gh-release` because the default `gh` CLI path could not
+create releases with this workflow token.
 
 ## Install on a phone
 1. Transfer the `arm64-v8a` APK and allow "install unknown apps".
