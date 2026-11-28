@@ -74,6 +74,8 @@ android {
 
     buildFeatures {
         buildConfig = true
+        // resValue per flavor (app label) needs this in AGP 9.
+        resValues = true
     }
 
     defaultConfig {
