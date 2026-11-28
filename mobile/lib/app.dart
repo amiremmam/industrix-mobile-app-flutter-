@@ -27,10 +27,12 @@ class _IndustrixAppState extends State<IndustrixApp> {
   }
 
   Future<void> _restore() async {
-    try {
-      await SecureTokenStore().migrateLegacy();
-    } catch (_) {
-      // Best-effort: legacy plaintext tokens are removed when the keystore is available.
+    if (widget.api == null) {
+      try {
+        await SecureTokenStore().migrateLegacy();
+      } catch (_) {
+        // Best-effort: legacy plaintext tokens are removed when the keystore is available.
+      }
     }
     final prefs = await SharedPreferences.getInstance();
     final mode = prefs.getString('ix_theme') ?? 'system';

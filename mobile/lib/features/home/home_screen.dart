@@ -24,7 +24,7 @@ class HomeScreen extends StatefulWidget {
 
 class _HomeScreenState extends State<HomeScreen> {
   late final ApiClient _api = widget.api ?? ApiClient();
-  final _store = SecureTokenStore();
+  TokenStore get _store => _api.store;
   int _index = 0;
   bool? _loggedIn;
 
@@ -35,10 +35,13 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   Future<void> _checkAuth() async {
-    try {
-      await _store.migrateLegacy();
-    } catch (_) {
-      // Migration is best-effort; a failure must not block sign-in.
+    final store = _store;
+    if (store is SecureTokenStore) {
+      try {
+        await store.migrateLegacy();
+      } catch (_) {
+        // Migration is best-effort; a failure must not block sign-in.
+      }
     }
     final token = await _store.read(ApiClient.tokenKey);
     if (mounted) setState(() => _loggedIn = (token ?? '').isNotEmpty);
