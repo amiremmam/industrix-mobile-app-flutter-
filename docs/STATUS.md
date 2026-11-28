@@ -2,7 +2,7 @@
 
 **Last updated:** 2026-11-27
 **Branch of record:** `arena/0ea29feb-industrix-mobile-app-flutter`
-**Commit of record:** `99d4dfd` · **CI run:** `46127064179` (all three jobs green)
+**Commit of record:** `ad74ab9` · **CI run:** `46128859965` (all three jobs green)
 **Read this instead of trusting any other summary.** `docs/05-roadmap-and-phases.md`
 holds the phase table; this file holds the *truth* about each claim.
 
@@ -51,7 +51,7 @@ resources this work does not have. Nothing below records them as done.
 | Authorisation / isolation | **passed CI** — 13-case matrix, per-object, DB side effects asserted | `backend/test/isolation.test.js` |
 | Production config guards | **passed CI** — refuses insecure config at boot, incl. storage driver | `backend/test/config.test.js` |
 | Dependency audit | **passed CI** — `npm audit --audit-level=high` | backend job |
-| Flutter analyze + widget tests | **passed CI** | `Flutter (analyze + tests + dev APK)` |
+| Flutter analyze + widget tests | **passed CI** — 10 widget tests, analyze clean | `Flutter (analyze + tests + dev APK)` |
 | Flutter installable artifact | **passed CI** — *dev-flavor APK, debug-signed* | artifact `app-dev-debug.apk` |
 | Signed release AAB | **code exists** — manual workflow, never produced | `release-android.yml` |
 | Docker image | **code exists** — never built in CI, never run | `backend/Dockerfile` |
@@ -81,11 +81,10 @@ resources this work does not have. Nothing below records them as done.
 
 ## Security findings from this run
 
-**Twenty-three defects** were found and fixed in the trading cycle — ten in the
-first pass, seven more after an external read-only audit of `f54a3bb` was applied,
-and six more from a second audit aimed at shipping and delivery. Every claim in
-both audits was reproduced before being accepted. All were reachable by an
-ordinary authenticated account.
+**Twenty-nine defects** were found and fixed — ten in the first pass, seven more
+after an external read-only audit of `f54a3bb`, six more from a second audit aimed
+at shipping and delivery, and six more from a third audit of the Flutter client.
+Every claim in all three audits was reproduced before being accepted.
 
 **First pass:**
 
@@ -129,6 +128,20 @@ ordinary authenticated account.
     blocked a supplier from fulfilling its own order (a regression introduced while
     fixing an earlier finding)
 
+**Fourth pass** (the Flutter client, audit-driven):
+
+25. the startup gate probed the API before restoring the session, so losing
+    connectivity signed a valid user out instead of letting them in
+26. "Check again" on the server-probe sheet never issued a request: a spinner that
+    ran forever
+27. the profile error card had no retry, alone among all screens
+28. onboarding hardcoded the company type to `supplier`, and never reversed the
+    backend's `installer`/`logistics` mapping when reading data back
+29. the client could compare quotes but not accept one — no order could be created
+    from the app
+30. the account type never reached the signed-in shell, so a carrier was offered
+    buyer-only actions
+
 Items 11–24 are covered by `backend/test/isolation.test.js` (28 cases), which
 asserts the **database side effect** as well as the HTTP status, and which builds
 its own companies per scenario rather than reusing demo accounts.
@@ -136,6 +149,12 @@ its own companies per scenario rather than reusing demo accounts.
 **Why the first pass missed them:** every fixture created a user that *owns a
 company*. A suite can only find what its account shapes can reach. That is now
 stated in the report rather than quietly fixed.
+
+**CI covers what the sandbox cannot.** Fixing 25 introduced a regression that
+removed the ordinary first-run path; no Flutter SDK exists here, so only the
+workflow could catch it — and it did, in the widget tests. That is the case for
+keeping `flutter analyze` + `flutter test` in CI rather than trusting a local
+brace count.
 
 **Why the third pass caught one of my own bugs:** the second audit asked "can a
 supplier move its own order forward?" — a question my end-to-end test never asked,
