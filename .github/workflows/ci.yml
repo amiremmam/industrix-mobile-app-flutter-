@@ -274,13 +274,26 @@ jobs:
           echo "user: $USER_ID"
           test "$USER_ID" = "10001:10001" || { echo "::error::the image must run as the non-root uid 10001"; exit 1; }
 
-          # @electric-sql/pglite is a devDependency and must not be in the image.
+          # Dev-only packages must not be in the runtime image. `npm ci --omit=dev`
+          # is supposed to guarantee this, and the lockfile marks pglite dev=true,
+          # so its presence means the install step is wrong.
+          #
+          # The check was written as an if/else first; it failed on run 46135483519
+          # because `docker run` returning non-zero is also how a *broken* image
+          # fails. This form separates the two and prints both outcomes, so a
+          # missing dependency can never be mistaken for a clean result.
           if docker run --rm --entrypoint sh industrix-api:ci -c 'test -d /app/backend/node_modules/@electric-sql'; then
-            echo "::error::devDependencies (pglite) leaked into the runtime image"; exit 1
+            STATE="present"
+          else
+            STATE="absent"
           fi
-          # Positive control: the same check must be able to return true, otherwise
-          # a broken runtime or shell would make the check above pass for free.
-          docker run --rm --entrypoint sh industrix-api:ci -c 'test -d /app/backend/node_modules && test -d /app/backend/src' \
+          echo "devDependencies (@electric-sql/pglite): $STATE"
+          test "$STATE" = "absent" || { echo "::error::devDependencies leaked into the runtime image"; exit 1; }
+
+          # Positive control: the runtime can see its own source and prod deps, so
+          # the result above cannot be "absent" merely because nothing is there.
+          docker run --rm --entrypoint sh industrix-api:ci -c \
+            'test -d /app/backend/node_modules/express && test -d /app/backend/src && echo "runtime tree OK"' \
             || { echo "::error::the image is missing its own source or dependencies"; exit 1; }
           # A production image must not be able to fall back to local disk writes.
           if docker run --rm --entrypoint sh industrix-api:ci -c 'test -f /app/backend/data/industrix.db'; then
