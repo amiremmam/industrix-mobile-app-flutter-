@@ -10,7 +10,7 @@
 | 6 — Flutter app | Clean Architecture, theme, l10n, API client, core screens | ✅ Code complete: `flutter analyze` clean, widget tests pass, and CI builds a **dev-flavor APK** (not a store AAB). Signed AAB requires the manual `release-android` workflow with owner secrets. iOS build pending macOS |
 | 7 — Admin dashboard | Stats, users, companies, taxonomy, products, RFQ/orders, audit | ✅ Done (`admin/`) |
 | 8 — DB integration | PG provisioning + prod migrations | ✅ Code + CI verified: migrations, idempotency, seed re-run, parity and isolation suites all run against a **real `postgres:16.4` service container**; restart persistence and concurrency proven. Managed cloud instance + backup/restore drill **pending owner**. See `phase-8-acceptance-report.md` |
-| 9 — Testing & QA | API, E2E, security, isolation, contrast, Flutter tests | 🔶 **102 backend tests** (incl. a 12-case isolation/BOLA matrix, live-server E2E, production config guards) + Flutter tests, all green in CI. **Phase not accepted — security or isolation gap remains**: seven BOLA holes were found and fixed, but staging/device/iOS evidence is missing. See `phase-9-acceptance-report.md` |
+| 9 — Testing & QA | API, E2E, security, isolation, contrast, Flutter tests | 🔶 **103 backend tests** (incl. a 13-case isolation/BOLA matrix, live-server E2E, production config guards) + Flutter tests, all green in CI. **Phase not accepted — security or isolation gap remains**: seven BOLA holes were found and fixed, but staging/device/iOS evidence is missing. See `phase-9-acceptance-report.md` |
 | 10 — Deployment & docs | Prod env, backups, monitoring, API/DB docs | 🔶 Pipeline code-complete and CI-verified: fail-closed preflight, pinned secret versions, migrate-before-traffic, smoke test, rollback policy. **No live deploy performed**; image never built in CI. See `phase-10-deployment-readiness.md` |
 
 ## Acceptance checklist (mapped to brief §14)
@@ -31,6 +31,6 @@
 ```bash
 cd backend && npm install && npm run migrate && npm run seed && npm start
 # → API http://localhost:4000/api/v1 · Web http://localhost:4000/ · Admin http://localhost:4000/admin
-cd backend && npm test      # 102 tests (SQLite)
+cd backend && npm test      # 103 tests (SQLite)
 cd backend && npm run test:pg   # parity + isolation on $DATABASE_URL
 ```
