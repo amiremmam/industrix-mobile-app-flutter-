@@ -110,23 +110,23 @@ void main() {
     });
   });
 
-  group('ShipmentActionsSheet.nextStatus', () {
+  group('nextShipmentStatus', () {
     // Mirrors the server's transition graph. The UI must offer only steps the
     // server accepts, and must never offer `delivered` — that needs the OTP.
     test('follows the legal graph', () {
-      expect(ShipmentActionsSheet.nextStatus('booked'), 'picked_up');
-      expect(ShipmentActionsSheet.nextStatus('picked_up'), 'in_transit');
-      expect(ShipmentActionsSheet.nextStatus('in_transit'), 'out_for_delivery');
+      expect(nextShipmentStatus('booked'), 'picked_up');
+      expect(nextShipmentStatus('picked_up'), 'in_transit');
+      expect(nextShipmentStatus('in_transit'), 'out_for_delivery');
     });
     test('offers nothing for terminal or unconfirmed states', () {
-      expect(ShipmentActionsSheet.nextStatus('out_for_delivery'), isNull);
-      expect(ShipmentActionsSheet.nextStatus('delivered'), isNull);
-      expect(ShipmentActionsSheet.nextStatus('cancelled'), isNull);
-      expect(ShipmentActionsSheet.nextStatus(''), isNull);
+      expect(nextShipmentStatus('out_for_delivery'), isNull);
+      expect(nextShipmentStatus('delivered'), isNull);
+      expect(nextShipmentStatus('cancelled'), isNull);
+      expect(nextShipmentStatus(''), isNull);
     });
     test('never returns the OTP-gated state', () {
       for (final s in ['booked', 'picked_up', 'in_transit', 'out_for_delivery', 'delivered']) {
-        expect(ShipmentActionsSheet.nextStatus(s), isNot('delivered'));
+        expect(nextShipmentStatus(s), isNot('delivered'));
       }
     });
   });

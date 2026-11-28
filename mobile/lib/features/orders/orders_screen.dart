@@ -139,11 +139,11 @@ class _OrdersScreenState extends State<OrdersScreen> {
                   // Drive the shipment along its event graph. The sheet offers only
                   // the legal next step; the server is still the authority.
                   Wrap(spacing: 8, children: [
-                    if (ShipmentActionsSheet.nextStatus(status) != null)
+                    if (nextShipmentStatus(status) != null)
                       TextButton(
                         onPressed: () => _advanceShipment(ctx, sh),
                         child: Text('${AppStrings.get('markAs', locale)} '
-                            '${AppStrings.get(ShipmentActionsSheet.nextStatus(status)!, locale)}'),
+                            '${AppStrings.get(nextShipmentStatus(status)!, locale)}'),
                       ),
                   ]),
                 ]),
