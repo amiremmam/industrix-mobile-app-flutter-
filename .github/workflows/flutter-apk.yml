@@ -114,13 +114,15 @@ jobs:
           grep -aE "^package:|^sdkVersion|^targetSdkVersion|^application-label|launchable-activity" badging.txt | head -n 10
           $ANDROID_HOME/build-tools/$BT/apksigner verify --print-certs "$APK" > certs.txt 2>&1
           head -n 6 certs.txt
-          $ANDROID_HOME/build-tools/$BT/apksigner verify --verbose "$APK" | head -n 6
+          $ANDROID_HOME/build-tools/$BT/apksigner verify --verbose "$APK" > verify.txt 2>&1 || true
+          head -n 8 verify.txt
           set -e
           { echo '### APK verification'; echo '```'; cat badging.txt | head -n 12; echo; cat certs.txt | head -n 6; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
 
           # Machine-readable evidence: attached to the release and emitted as check notices.
           grep -aE "^package:|^sdkVersion|^targetSdkVersion|^application-label:|^launchable-activity" badging.txt > apk-verify.txt || true
-          grep -aE "Signer #1 certificate DN|Verified using|Number of signers" certs.txt >> apk-verify.txt || true
+          { grep -aE "Signer #1 certificate DN|Verified using|Number of signers" certs.txt || true; } >> apk-verify.txt
+          { grep -aE "^Verifies|Verified using v[0-9]+ scheme|Number of signers" verify.txt | head -n 4 || true; } >> apk-verify.txt
           sha256sum "$APK" >> apk-verify.txt
           head -n 8 apk-verify.txt | while IFS= read -r line; do echo "::notice title=apk::${line}"; done
 
