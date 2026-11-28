@@ -2,9 +2,9 @@
 
 **Last updated:** 2026-11-27 (fifth security pass)
 **Branch of record:** `arena/0ea29feb-industrix-mobile-app-flutter`
-**Commit of record:** `81084a4` · **CI run:** `46129582835` (all three jobs green)
-**Uncommitted at the time of writing:** the fifth-pass fixes below, whose CI run is
-named in the commit that follows them.
+**Commit of record:** `f05aa81` · **CI run:** `46131853470` (all three jobs green)
+The fifth pass landed in `6897ab8` and failed CI on a defect in its own new test
+(`46130956743`); `f05aa81` scoped that test and is the green commit.
 **Read this instead of trusting any other summary.** `docs/05-roadmap-and-phases.md`
 holds the phase table; this file holds the *truth* about each claim.
 
@@ -44,16 +44,16 @@ resources this work does not have. Nothing below records them as done.
 
 | Area | Status | Where the evidence is |
 |---|---|---|
-| Backend API (`/api/v1`) | **passed locally** — 123 tests on SQLite, pending CI on the fifth-pass commit | `npm test` |
-| PostgreSQL portability | **passed CI** (42 locally on PGlite, pending CI) — 37 tests on a real PG 16.4 server | `Backend on a real PostgreSQL 16 service` |
+| Backend API (`/api/v1`) | **passed CI** — 123 tests on SQLite (118 before the fifth pass) | `Backend (SQLite + PostgreSQL parity)` |
+| PostgreSQL portability | **passed CI** — 37 tests on a real PG 16.4 server, run twice against one database; 42/42 on PGlite locally | `Backend on a real PostgreSQL 16 service` |
 | Migrations | **passed CI** — apply to empty DB, then `0 applied, 6 skipped` | same job, step 7 |
 | Seed | **passed CI** — re-runnable, imports 0 nodes on second run | same job, step 8 |
 | Data durability | **passed CI** — survives a backend restart, read back over HTTP | same job, step 10 |
 | Double-accept race | **passed CI** — 8 concurrent accepts → 1 order + 7 × 409 | same job, step 11 |
-| Authorisation / isolation | **passed locally** — 33 cases, per-object, DB side effects asserted | `backend/test/isolation.test.js` |
+| Authorisation / isolation | **passed CI** — 33 cases (28 before the fifth pass), per-object, DB side effects asserted | `backend/test/isolation.test.js` |
 | Production config guards | **passed CI** — refuses insecure config at boot, incl. storage driver | `backend/test/config.test.js` |
 | Dependency audit | **passed CI** — `npm audit --audit-level=high` | backend job |
-| Flutter analyze + widget tests | **passed CI** — 10 widget tests, analyze clean | `Flutter (analyze + tests + dev APK)` |
+| Flutter analyze + tests | **passed CI** — 10 widget tests + 3 new unit tests, analyze clean | `Flutter (analyze + tests + dev APK)` |
 | Flutter installable artifact | **passed CI** — *dev-flavor APK, debug-signed* | artifact `app-dev-debug.apk` |
 | Signed release AAB | **code exists** — manual workflow, never produced | `release-android.yml` |
 | Docker image | **code exists** — never built in CI, never run | `backend/Dockerfile` |

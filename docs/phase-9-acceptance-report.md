@@ -198,12 +198,12 @@ quotes accepted simultaneously (exactly one award, 201 + 409). Both run in the C
 
 | Check | Status | Evidence |
 |---|---|---|
-| Backend suite | **passed locally** | `cd backend && rm -rf data && npm run migrate && npm run seed && npm test` → **123 pass / 0 fail** |
-| Backend on PostgreSQL | **passed locally** | `npm run test:pg` → **42/42** (PGlite; real PG is the CI job) |
+| Backend suite | **passed locally + passed CI** | `cd backend && rm -rf data && npm run migrate && npm run seed && npm test` → **123 pass / 0 fail**; run `46131853470` |
+| Backend on PostgreSQL | **passed locally + passed CI** | 42/42 on PGlite; 42/42 twice on a real PostgreSQL 19 against one database; run `46131853470` covers PG 16.4 |
 | Production-mode auth boundary | **passed locally** | a server booted with `NODE_ENV=production AUTH_MODE=firebase` answers `/auth/login` and `/auth/register` with `400` — see 9.5 |
 | Backend suite in CI | **passed CI** | `Backend (SQLite + PostgreSQL parity)` and `Backend on a real PostgreSQL 16 service` |
 | Dependency audit | **passed CI** | `npm audit --audit-level=high` |
-| Flutter analyze + tests | **passed CI** | `Flutter (analyze + tests + dev APK)` |
+| Flutter analyze + tests | **passed CI** | `Flutter (analyze + tests + dev APK)`, run `46131853470` — includes 3 new unit tests for the refresh-token session model |
 | Staging environment test | **pending owner resource** | no deployed staging URL exists |
 | iOS build / test | **pending owner resource** | no macOS runner or device |
 | Physical Android device | **pending owner resource** | — |
