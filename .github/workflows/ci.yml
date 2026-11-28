@@ -145,8 +145,24 @@ jobs:
 
       - name: PostgreSQL suite (parity + isolation), re-run for order independence
         run: |
-          npm run test:pg
-          npm run test:pg
+          # Job logs are not always retrievable, so each run reports its own
+          # failures as annotations: whatever breaks is named in the check run
+          # rather than only in a log nobody can read.
+          for attempt in 1 2; do
+            echo "=== run $attempt ==="
+            if npm run test:pg > "/tmp/pg-$attempt.log" 2>&1; then
+              echo "run $attempt: passed"
+              grep -E '^# (tests|pass|fail|skipped)' "/tmp/pg-$attempt.log" || true
+            else
+              echo "--- run $attempt failed ---"
+              grep -E '^not ok|^# (tests|pass|fail)|AssertionError|error:|expected|actual' "/tmp/pg-$attempt.log" | head -40
+              grep -E '^not ok|error:' "/tmp/pg-$attempt.log" | head -10 | while IFS= read -r line; do
+                echo "::error title=pg-suite-run$attempt::$line"
+              done
+              { echo "### PostgreSQL suite — run $attempt FAILED"; echo '```'; grep -E '^not ok|AssertionError|error:' "/tmp/pg-$attempt.log" | head -30; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+              exit 1
+            fi
+          done
 
       # ── Restore drill ────────────────────────────────────────────────────────
       # docs/phase-8-acceptance-report.md has recorded "A restore was actually
