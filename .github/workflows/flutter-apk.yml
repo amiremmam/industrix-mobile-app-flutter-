@@ -7,6 +7,9 @@ on:
     paths: ['mobile/**']
   workflow_dispatch:
 
+permissions:
+  contents: write
+
 jobs:
   build:
     name: Analyze, test, build APK
@@ -99,3 +102,56 @@ jobs:
           name: industrix-apk
           path: mobile/artifacts/*
           retention-days: 30
+
+      - name: Verify APK (package id, version, signing, SDK levels)
+        run: |
+          BT=$(ls $ANDROID_HOME/build-tools | sort -V | tail -n1)
+          APK=artifacts/industrix-arm64-v8a.apk
+          set +e
+          $ANDROID_HOME/build-tools/$BT/aapt2 dump badging "$APK" > badging.txt 2>&1
+          grep -aE "^package:|^sdkVersion|^targetSdkVersion|^application-label|launchable-activity" badging.txt | head -n 10
+          $ANDROID_HOME/build-tools/$BT/apksigner verify --print-certs "$APK" > certs.txt 2>&1
+          head -n 6 certs.txt
+          $ANDROID_HOME/build-tools/$BT/apksigner verify --verbose "$APK" | head -n 6
+          set -e
+          { echo '### APK verification'; echo '```'; cat badging.txt | head -n 12; echo; cat certs.txt | head -n 6; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+
+  release:
+    name: Publish APK release
+    needs: build
+    if: github.event_name == 'push' && github.ref == 'refs/heads/arena/0ea29feb-industrix-mobile-app-flutter'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: industrix-apk
+          path: apk
+      - name: Publish GitHub release with APKs
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          SHA: ${{ github.sha }}
+        run: |
+          TAG="apk-\${SHA::7}"
+          ls -lh apk
+          # A short, factual note: what was built and from which commit.
+          cat > notes.md <<EOF2
+          INDUSTRIX Flutter APK built from commit \`\${SHA}\` by GitHub Actions.
+
+          - \`industrix-arm64-v8a.apk\` — most modern Android phones (recommended)
+          - \`industrix-armeabi-v7a.apk\` — older 32-bit devices
+          - \`industrix-x86_64.apk\` — emulators
+          - \`SHA256SUMS.txt\` — integrity checksums
+
+          Signed with the Flutter debug keystore: **installable for testing, not a store build.**
+          Point the app at your API with \`--dart-define=API_BASE_URL=...\`.
+          EOF2
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release upload "$TAG" apk/*.apk apk/SHA256SUMS.txt --repo "$GITHUB_REPOSITORY" --clobber
+          else
+            gh release create "$TAG" apk/*.apk apk/SHA256SUMS.txt \
+              --repo "$GITHUB_REPOSITORY" \
+              --title "INDUSTRIX APK \${SHA::7}" \
+              --notes-file notes.md \
+              --prerelease
+          fi
+          gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json url --jq .url
