@@ -210,9 +210,14 @@ jobs:
           # the kind of thing that only appears in CI. --network host lets the
           # client reach the service container on 127.0.0.1.
           PGIMG=postgres:16.4-alpine
-          pgsql() { # database, then sql on stdin
-            docker run --rm -i --network host -e PGPASSWORD=ci-only-not-a-secret "$PGIMG" \
-              psql -h 127.0.0.1 -U industrix -d "$1" -v ON_ERROR_STOP=1 "${@:2}"
+          # NOTE: no `-i` here. `docker run -i` forwards stdin, and these calls sit
+          # inside a `while read … < /tmp/tables.txt` loop — the client swallowed
+          # the loop's input, so the loop stopped after its first table and the
+          # drill compared 59 tables while counting 0 rows. Stdin is explicitly
+          # disconnected for the same reason.
+          pgsql() { # database, then -c arguments
+            docker run --rm --network host -e PGPASSWORD=ci-only-not-a-secret "$PGIMG" \
+              psql -h 127.0.0.1 -U industrix -d "$1" -v ON_ERROR_STOP=1 "${@:2}" < /dev/null
           }
           SRC=industrix
           DST=industrix_restored
@@ -252,8 +257,13 @@ jobs:
           MISMATCH=0; NONEMPTY=0
           while read -r t; do
             [ -z "$t" ] && continue
-            A=$(pgsql "$SRC" -At -c "SELECT COUNT(*) FROM \"$t\"" 2>/dev/null)
-            B=$(pgsql "$DST" -At -c "SELECT COUNT(*) FROM \"$t\"" 2>/dev/null)
+            A=$(pgsql "$SRC" -At -c "SELECT COUNT(*) FROM \"$t\"" 2>&1)
+            B=$(pgsql "$DST" -At -c "SELECT COUNT(*) FROM \"$t\"" 2>&1)
+            # An empty or non-numeric answer is a query failure, never a row count
+            # of zero — that confusion is what made this drill report "0 rows"
+            # for a database that was fully populated.
+            case "$A" in ''|*[!0-9]*) fail "count query failed for source table '$t': $A" ;; esac
+            case "$B" in ''|*[!0-9]*) fail "count query failed for restored table '$t': $B" ;; esac
             if [ "$A" != "$B" ]; then say "MISMATCH $t: source=$A restored=$B"; MISMATCH=$((MISMATCH+1)); fi
             if [ "${A:-0}" -gt 0 ]; then NONEMPTY=$((NONEMPTY+1)); say "  $t: $A -> $B"; fi
           done < /tmp/tables.txt
