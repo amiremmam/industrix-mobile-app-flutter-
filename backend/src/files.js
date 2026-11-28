@@ -168,7 +168,46 @@ const driver = DRIVER === 'supabase' ? supabaseDriver : localDriver;
  * are stored; a storage failure never leaves a dangling "file" the client thinks
  * it can use.
  */
+// Entity kinds a client may attach a file to, and the check that the caller is
+// actually allowed to act for that entity. Without this, `entity_kind/entity_id`
+// came straight from the request body: a user could file an upload against another
+// company and, because file access follows `file_links`, become able to hand that
+// file to whoever controls the target.
+const LINKABLE_ENTITY_KINDS = ['company', 'rfq', 'order'];
+
+/**
+ * @returns {null|string} null when acceptable, otherwise the reason to refuse.
+ */
+function entityLinkProblem(userId, entity) {
+  if (!entity || !entity.kind || entity.id == null) return null;
+  const kind = String(entity.kind);
+  if (!LINKABLE_ENTITY_KINDS.includes(kind)) return `Unsupported entity kind: ${kind}`;
+  const id = Number(entity.id);
+  if (!Number.isInteger(id) || id <= 0) return 'Invalid entity id';
+  if (kind === 'company') {
+    const membership = get('SELECT 1 AS x FROM company_members WHERE company_id = ? AND user_id = ?', [id, userId]);
+    if (!membership) return 'You are not a member of that company';
+    return null;
+  }
+  if (kind === 'rfq') {
+    const rfq = get('SELECT buyer_company_id FROM rfqs WHERE id = ?', [id]);
+    if (!rfq) return 'Unknown RFQ';
+    const mine = query('SELECT company_id FROM company_members WHERE user_id = ?', [userId]).map((r) => Number(r.company_id));
+    if (!mine.includes(Number(rfq.buyer_company_id))) return 'Only the buying company may attach files to this RFQ';
+    return null;
+  }
+  const order = get('SELECT buyer_company_id, supplier_company_id FROM orders WHERE id = ?', [id]);
+  if (!order) return 'Unknown order';
+  const mine = query('SELECT company_id FROM company_members WHERE user_id = ?', [userId]).map((r) => Number(r.company_id));
+  if (!mine.includes(Number(order.buyer_company_id)) && !mine.includes(Number(order.supplier_company_id))) {
+    return 'Only a party to this order may attach files to it';
+  }
+  return null;
+}
+
 async function storeFile(file, ownerUserId, { kind = 'attachment', purpose = 'document', entity } = {}) {
+  const linkProblem = entityLinkProblem(ownerUserId, entity);
+  if (linkProblem) throw badRequest(linkProblem);
   const type = validateUpload(file, { purpose });
   const key = objectKey(ownerUserId, type.ext);
   await driver.put(key, file.buffer, type.mime);

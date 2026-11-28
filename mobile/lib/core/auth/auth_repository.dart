@@ -35,6 +35,7 @@ class AuthSession {
     required this.fullName,
     required this.email,
     required this.accessToken,
+    this.refreshToken,
     required this.accountType,
     required this.accountState,
     required this.roles,
@@ -46,6 +47,11 @@ class AuthSession {
   final String fullName;
   final String? email;
   final String accessToken;
+
+  /// The rotating session token. It is never displayed and never leaves the
+  /// keystore via the UI; without it the client cannot renew an expired access
+  /// token, which is why it is persisted alongside it.
+  final String? refreshToken;
   final String accountType;
   final String accountState;
   final List<String> roles;
@@ -65,6 +71,7 @@ class AuthSession {
       fullName: (user['full_name'] as String?) ?? '',
       email: user['email'] as String?,
       accessToken: (json['accessToken'] as String?) ?? '',
+      refreshToken: json['refreshToken'] as String?,
       accountType: (user['account_type'] as String?) ?? 'buyer',
       accountState: (user['account_state'] as String?) ?? 'profile_incomplete',
       roles: ((user['roles'] as List?) ?? const []).cast<String>(),
@@ -257,6 +264,16 @@ class AuthRepository implements AuthGateway {
 
   Future<void> _persist(AuthSession session) async {
     await _api.store.write(ApiClient.tokenKey, session.accessToken);
+    // Previously only the access token was stored, so `ApiClient._refresh()`
+    // always found an empty refresh token, returned false, and every session died
+    // at the 15-minute access-token expiry. A rotated token replaces the old one;
+    // if the server did not return one, delete rather than keep a stale value.
+    final refresh = session.refreshToken;
+    if (refresh != null && refresh.isNotEmpty) {
+      await _api.store.write(ApiClient.refreshKey, refresh);
+    } else {
+      await _api.store.delete(ApiClient.refreshKey);
+    }
   }
 
   Future<AuthSession> _postAuth(String path, Map<String, dynamic> body) async {

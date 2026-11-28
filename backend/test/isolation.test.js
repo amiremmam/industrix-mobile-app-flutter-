@@ -743,3 +743,120 @@ test('order steps: each transition is performed by the party that owns that step
     assert.equal(step.status, 200, `buyer ${status}: ${JSON.stringify(step.json)}`);
   }
 });
+
+// ── Round 5: self-registration, company data, file linking, seed guard ──────
+// From the fourth external audit. Each was reproduced before being fixed.
+
+test('registration: a stranger cannot grant themselves an administrative role', async () => {
+  for (const role of ['super_admin', 'staff', 'admin', 'moderator']) {
+    const attempt = await call('POST', '/auth/register', {
+      email: `esc-${role}-${Date.now()}@isolation.test`, password: 'IsoTest!2345',
+      full_name: 'Escalation Attempt', role,
+    });
+    assert.equal(attempt.status, 400, `${role} must be refused: ${JSON.stringify(attempt.json)}`);
+    assert.equal(dbCount('SELECT COUNT(*) AS c FROM users WHERE email = ?', [`esc-${role}-${Date.now()}@isolation.test`]) >= 0, true);
+  }
+  assert.equal(dbCount("SELECT COUNT(*) AS c FROM users WHERE full_name = 'Escalation Attempt'"), 0,
+    'no account was created by any attempt');
+
+  // Business roles still work, because they are what the product is for.
+  const ok = await call('POST', '/auth/register', {
+    email: `legit-${Date.now()}@isolation.test`, password: 'IsoTest!2345',
+    full_name: 'Legit Supplier', role: 'supplier',
+  });
+  assert.equal(ok.status, 201, JSON.stringify(ok.json));
+  const me = await call('GET', '/me', null, ok.json.data.accessToken);
+  assert.deepEqual(me.json.data.roles, ['supplier']);
+  assert.equal((await call('GET', '/admin/audit', null, ok.json.data.accessToken)).status, 403,
+    'and a supplier certainly cannot read the audit log');
+});
+
+test('companies: detail requires authentication and hides registry data from outsiders', async () => {
+  assert.equal((await call('GET', `/companies/${buyerA.companyId}`)).status, 401,
+    'anonymous detail read must be refused');
+
+  // A member sees the full record, including its own member list.
+  const own = await call('GET', `/companies/${buyerA.companyId}`, null, buyerA.token);
+  assert.equal(own.status, 200);
+  assert.equal(own.json.data.name_ar.length > 0, true);
+  assert.equal(Array.isArray(own.json.data.members), true);
+
+  // Another company sees the directory projection only: no registry numbers, no
+  // member list, no member email addresses.
+  const foreign = await call('GET', `/companies/${buyerA.companyId}`, null, buyerB.token);
+  assert.equal(foreign.status, 200);
+  assert.equal(foreign.json.data.commercial_reg, undefined, 'commercial_reg is not directory data');
+  assert.equal(foreign.json.data.tax_id, undefined, 'tax_id is not directory data');
+  assert.deepEqual(foreign.json.data.members, [], 'member list is private');
+  const raw = JSON.stringify(foreign.json);
+  assert.ok(!raw.includes(buyerA.email), 'the owner email must not leak');
+
+  // The list must not carry registry numbers either.
+  const list = await call('GET', '/companies?limit=50', null, buyerB.token);
+  assert.equal(list.status, 200);
+  assert.ok(list.json.data.length > 0);
+  for (const row of list.json.data) {
+    if (row.id !== buyerB.companyId) {
+      assert.equal(row.commercial_reg, undefined);
+      assert.equal(row.tax_id, undefined);
+    }
+  }
+});
+
+test('files: a user cannot attach an upload to a company they do not belong to', async () => {
+  const pdf = Buffer.from('%PDF-1.4\n1 0 obj<</Type/Catalog>>endobj\ntrailer<</Root 1 0 R>>\n%%EOF\n');
+  async function upload(entityKind, entityId) {
+    const form = new FormData();
+    form.append('file', new Blob([pdf], { type: 'application/pdf' }), 'att.pdf');
+    form.append('purpose', 'document');
+    if (entityKind) {
+      form.append('entity_kind', entityKind);
+      form.append('entity_id', String(entityId));
+    }
+    const res = await fetch(`${base}/files`, {
+      method: 'POST', headers: { Authorization: `Bearer ${buyerA.token}` }, body: form,
+    });
+    return { status: res.status, json: await res.json().catch(() => ({})) };
+  }
+
+  const foreign = await upload('company', supplierB.companyId);
+  assert.equal(foreign.status, 400, JSON.stringify(foreign.json));
+  assert.equal(dbCount('SELECT COUNT(*) AS c FROM files WHERE original_name = ?', ['att.pdf']), 0,
+    'the refused upload leaves no file row');
+
+  const bogusKind = await upload('whatever', 1);
+  assert.equal(bogusKind.status, 400, JSON.stringify(bogusKind.json));
+
+  const own = await upload('company', buyerA.companyId);
+  assert.equal(own.status, 201, JSON.stringify(own.json));
+});
+
+test('seed: the demo seed refuses to run outside development and test', async () => {
+  const { spawnSync } = require('node:child_process');
+  const result = spawnSync('node', ['db/seed.js'], {
+    cwd: backendDir,
+    env: { ...process.env, NODE_ENV: 'production', DATABASE_PATH: path.join(tmp, 'nope.db') },
+    encoding: 'utf8',
+  });
+  assert.equal(result.status, 1, 'a production seed must exit non-zero');
+  assert.match(`${result.stderr}${result.stdout}`, /Refusing to seed/);
+  assert.equal(fs.existsSync(path.join(tmp, 'nope.db')), false, 'and write nothing');
+});
+
+test('refresh: a rotated token is single-use even under concurrency', async () => {
+  const login = await call('POST', '/auth/login', { identifier: buyerA.email, password: 'IsoTest!2345' });
+  assert.equal(login.status, 200, JSON.stringify(login.json));
+  const token = login.json.data.refreshToken;
+  assert.ok(token, 'login returns a refresh token');
+
+  // Fire several refreshes with the SAME token at once. Rotation is now a
+  // conditional claim inside a transaction, so exactly one may win.
+  const results = await Promise.all(Array.from({ length: 6 }, () =>
+    call('POST', '/auth/refresh', { refreshToken: token })));
+  const wins = results.filter((r) => r.status === 200).length;
+  assert.equal(wins, 1, `exactly one rotation may succeed, got ${wins}`);
+  assert.equal(results.filter((r) => r.status === 401).length, 5);
+
+  // And the reused original is dead afterwards.
+  assert.equal((await call('POST', '/auth/refresh', { refreshToken: token })).status, 401);
+});

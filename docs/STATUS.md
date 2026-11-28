@@ -1,8 +1,10 @@
 # INDUSTRIX — single status document
 
-**Last updated:** 2026-11-27
+**Last updated:** 2026-11-27 (fifth security pass)
 **Branch of record:** `arena/0ea29feb-industrix-mobile-app-flutter`
-**Commit of record:** `b5133e4` · **CI run:** `46129582835` (all three jobs green)
+**Commit of record:** `81084a4` · **CI run:** `46129582835` (all three jobs green)
+**Uncommitted at the time of writing:** the fifth-pass fixes below, whose CI run is
+named in the commit that follows them.
 **Read this instead of trusting any other summary.** `docs/05-roadmap-and-phases.md`
 holds the phase table; this file holds the *truth* about each claim.
 
@@ -42,13 +44,13 @@ resources this work does not have. Nothing below records them as done.
 
 | Area | Status | Where the evidence is |
 |---|---|---|
-| Backend API (`/api/v1`) | **passed CI** — 118 tests on SQLite | `Backend (SQLite + PostgreSQL parity)` |
-| PostgreSQL portability | **passed CI** — 37 tests on a real PG 16.4 server | `Backend on a real PostgreSQL 16 service` |
+| Backend API (`/api/v1`) | **passed locally** — 123 tests on SQLite, pending CI on the fifth-pass commit | `npm test` |
+| PostgreSQL portability | **passed CI** (42 locally on PGlite, pending CI) — 37 tests on a real PG 16.4 server | `Backend on a real PostgreSQL 16 service` |
 | Migrations | **passed CI** — apply to empty DB, then `0 applied, 6 skipped` | same job, step 7 |
 | Seed | **passed CI** — re-runnable, imports 0 nodes on second run | same job, step 8 |
 | Data durability | **passed CI** — survives a backend restart, read back over HTTP | same job, step 10 |
 | Double-accept race | **passed CI** — 8 concurrent accepts → 1 order + 7 × 409 | same job, step 11 |
-| Authorisation / isolation | **passed CI** — 13-case matrix, per-object, DB side effects asserted | `backend/test/isolation.test.js` |
+| Authorisation / isolation | **passed locally** — 33 cases, per-object, DB side effects asserted | `backend/test/isolation.test.js` |
 | Production config guards | **passed CI** — refuses insecure config at boot, incl. storage driver | `backend/test/config.test.js` |
 | Dependency audit | **passed CI** — `npm audit --audit-level=high` | backend job |
 | Flutter analyze + widget tests | **passed CI** — 10 widget tests, analyze clean | `Flutter (analyze + tests + dev APK)` |
@@ -81,10 +83,12 @@ resources this work does not have. Nothing below records them as done.
 
 ## Security findings from this run
 
-**Twenty-nine defects** were found and fixed — ten in the first pass, seven more
+**Thirty-seven defects** were found and fixed — ten in the first pass, seven more
 after an external read-only audit of `f54a3bb`, six more from a second audit aimed
-at shipping and delivery, and six more from a third audit of the Flutter client.
-Every claim in all three audits was reproduced before being accepted.
+at shipping and delivery, six more from a third audit of the Flutter client, and
+eight more from a fourth audit aimed at authentication and data exposure.
+Every claim in all four audits was reproduced before being accepted — and the
+earlier "29" in this file was itself an off-by-one: the list already ran to item 30.
 
 **First pass:**
 
@@ -142,7 +146,28 @@ Every claim in all three audits was reproduced before being accepted.
 30. the account type never reached the signed-in shell, so a carrier was offered
     buyer-only actions
 
-Items 11–24 are covered by `backend/test/isolation.test.js` (28 cases), which
+**Fifth pass** (authentication, company data, file linking, seed, session rotation
+— from a fourth external audit. That audit said the fixes were "in a working copy
+only, not uploaded"; nothing had been merged here, so every finding was live in
+this repo and is now genuinely closed here):
+
+31. `POST /auth/register` took `role` as a free string: anyone could self-register
+    as `super_admin` and read `/admin/audit` and `/users` (demonstrated: `201`,
+    then `200` on both)
+32. `GET /companies/:id` required no authentication and returned every member's
+    email; the list leaked `tax_id` and `commercial_reg`
+33. an upload could be linked to any `entity_kind`/`entity_id` from the request
+    body, including a company the uploader does not belong to
+34. `db/seed.js` had no environment guard: it started against any database and
+    only stopped when the host failed to resolve
+35. refresh-token rotation read the row and then revoked it, leaving a race in
+    which concurrent refreshes could all succeed
+36. the Flutter `AuthSession` never captured `refreshToken`, so the client could
+    never renew a session — every login died at the 15-minute access-token expiry
+37. demo credentials were printed in the web hint and pre-filled in the admin
+    login form
+
+Items 11–24 are covered by `backend/test/isolation.test.js` (now 33 cases), which
 asserts the **database side effect** as well as the HTTP status, and which builds
 its own companies per scenario rather than reusing demo accounts.
 
@@ -170,7 +195,19 @@ vulnerabilities".
 
 - Accepting a **foreign** quote returns `403` where the object layer returns `404`.
   The write is blocked and no order exists, but the status is inconsistent.
-- `AuthRepository._persist()` does not persist a rotated refresh token.
+- **Web and admin clients cannot sign in to a production backend.** Production
+  runs `AUTH_MODE=firebase`, and both clients still POST passwords to
+  `/auth/login` and `/auth/register`, which that mode refuses with `400`. Verified
+  against a production-mode server: password sign-in is disabled, so the browser
+  clients have no working sign-in path until they adopt the Firebase Web SDK (or a
+  reviewed alternative). Deliberately **not** fixed by relaxing `AUTH_MODE`.
+- `otp_hash` is still selected by `SELECT *` on shipment reads and is not stripped
+  from the response.
+- `filePath()` returns a local disk path; it is not a signed, expiring URL.
+- Web and admin keep tokens in `localStorage`; rate limiting is per instance, not
+  shared. Both are design changes, not patches, and are **unproven rather than
+  fixed**.
+- `industrix.db` remains tracked in Git pending a decision by its data owner.
 - Notification deep links only surface the payload; FCM/APNs delivery is not wired.
 - The Docker image has never been built by CI, so a Dockerfile defect would be
   found during the first real deploy.
@@ -179,6 +216,8 @@ vulnerabilities".
 
 ## Owner actions required before any "ready" claim
 
+0. Decide what happens to the tracked `industrix.db` (owner, history cleaning,
+   `gitignore`) and who signs in to web/admin before `AUTH_MODE=firebase` is live.
 1. Provision two managed PostgreSQL instances (staging, production).
 2. Create GitHub Environments `staging` and `production`; enable required reviewers
    on `production`.

@@ -1,4 +1,16 @@
 'use strict';
+
+// Demo data includes known passwords. Running this against a real environment
+// would create working `admin@industrix.local / Admin123!` credentials, so it is
+// refused outside development and test.
+const SEED_ENV = process.env.NODE_ENV || 'development';
+if (!['development', 'test'].includes(SEED_ENV)) {
+  console.error(
+    `Refusing to seed: NODE_ENV=${SEED_ENV}. The demo seed contains known credentials and is ` +
+    'development/test only. Use migrations for a real environment.');
+  process.exit(1);
+}
+
 // INDUSTRIX seed: roles/permissions, Egypt geo, taxonomy schemes, legacy
 // taxonomy (654 nodes) + brands (271) import, demo companies/products/offers.
 // Idempotent: safe to re-run. Legacy users are NOT migrated (weak hashes).

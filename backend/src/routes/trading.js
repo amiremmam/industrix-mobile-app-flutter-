@@ -166,11 +166,31 @@ function assertShipmentParty(req, shipment) {
 }
 
 // ── Companies ──────────────────────────────────────────────────────────────
+// Public-facing company fields. `commercial_reg`, `tax_id` and free-form contact
+// details are business identifiers, not directory data: they are omitted from both
+// the list and the detail view and only shown to members and admins.
+const COMPANY_PUBLIC_FIELDS = [
+  'id', 'name_ar', 'name_en', 'type', 'description_ar', 'description_en', 'website',
+  'country_id', 'governorate_id', 'city_id', 'verification_status', 'is_verified', 'created_at',
+];
+function projectCompany(row, { full = false } = {}) {
+  if (!row) return row;
+  if (full) return row;
+  const out = {};
+  for (const key of COMPANY_PUBLIC_FIELDS) if (key in row) out[key] = row[key];
+  return out;
+}
+/** Full record only for a member of that company or a platform admin. */
+function canSeeCompanyDetail(req, companyId) {
+  if (req.roles.includes('super_admin')) return true;
+  return myCompanyIds(req.user.id).includes(Number(companyId));
+}
+
 router.get('/companies', authRequired, (req, res) => {
   const { page, limit } = pagination(req);
   const total = query('SELECT COUNT(*) AS c FROM companies WHERE deleted_at IS NULL')[0].c;
   const rows = query('SELECT * FROM companies WHERE deleted_at IS NULL ORDER BY id DESC LIMIT ? OFFSET ?', [limit, (page - 1) * limit]);
-  paged(res, rows, total, page, limit);
+  paged(res, rows.map((r) => projectCompany(r, { full: canSeeCompanyDetail(req, r.id) })), total, page, limit);
 });
 const companySchema = z.object({
   name_ar: z.string().min(1), name_en: z.string().optional(), legal_name: z.string().optional(),
@@ -192,12 +212,19 @@ router.post('/companies', authRequired, validate(companySchema), (req, res, next
     res.status(201).json({ data: get('SELECT * FROM companies WHERE id = ?', [id]) });
   } catch (e) { next(e); }
 });
-router.get('/companies/:id', (req, res, next) => {
+router.get('/companies/:id', authRequired, (req, res, next) => {
   try {
     const c = get('SELECT * FROM companies WHERE id = ? AND deleted_at IS NULL', [req.params.id]);
     if (!c) throw notFound('Company');
-    const members = query('SELECT u.id, u.full_name, u.email, cm.role_in_company FROM users u JOIN company_members cm ON cm.user_id=u.id WHERE cm.company_id=?', [c.id]);
-    res.json({ data: { ...c, members } });
+    const full = canSeeCompanyDetail(req, c.id);
+    // The member list used to be returned to anonymous callers, complete with
+    // every member's email address. Names and roles are visible to members and
+    // admins; email addresses only to the company itself.
+    const members = full
+      ? query(`SELECT u.id, u.full_name, ${req.roles.includes('super_admin') ? 'u.email,' : ''} cm.role_in_company
+               FROM users u JOIN company_members cm ON cm.user_id=u.id WHERE cm.company_id=?`, [c.id])
+      : [];
+    res.json({ data: { ...projectCompany(c, { full }), members } });
   } catch (e) { next(e); }
 });
 router.patch('/companies/:id/verify', authRequired, requirePermission('companies.verify'), (req, res, next) => {
