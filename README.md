@@ -5,10 +5,20 @@ Industrial B2B ecosystem (Egypt-first): factories ↔ suppliers ↔ service prov
 ## Status (read this first)
 
 The **production foundation is implemented and verified in CI**, but the product is
-**not commercially launched**: it has not yet run on a real device against a live
-staging backend, and the Play Store listing does not exist. The exact list of what
-is done, what was verified, and what is deliberately deferred is in
-**[docs/08-production-foundation-report.md](docs/08-production-foundation-report.md)**.
+**not commercially launched**: it has never been deployed to a live environment,
+never run on a physical device, and no signed store artifact exists.
+
+**→ [docs/STATUS.md](docs/STATUS.md) is the single source of truth** for what is
+done, what was verified and where, and what is still pending owner action. It uses
+six explicit evidence labels and separates "code exists" from "deployed".
+
+The phase-by-phase narrative is in
+[docs/08-production-foundation-report.md](docs/08-production-foundation-report.md),
+with per-phase acceptance in
+[docs/phase-8-acceptance-report.md](docs/phase-8-acceptance-report.md),
+[docs/phase-9-acceptance-report.md](docs/phase-9-acceptance-report.md) (verdict:
+**not accepted**) and
+[docs/phase-10-deployment-readiness.md](docs/phase-10-deployment-readiness.md).
 
 Do not describe this project as production-ready until step 5 of
 [docs/11-runbook.md](docs/11-runbook.md) has been completed by a human against the
@@ -31,7 +41,7 @@ real staging deployment.
 - `web/` — responsive web platform (served at `/`)
 - `admin/` — admin dashboard (served at `/admin`)
 - `mobile/` — Flutter app (Clean Architecture; requires Flutter SDK to build)
-- `docs/` — audit, architecture, database (ERD), design system, API contract, roadmap
+- `docs/` — `STATUS.md` first, then audit, architecture, database (ERD), design system, API contract, roadmap, secrets, runbook
 - `design-tokens.json` — single source of truth for brand colors/type/space
 - `index.html` / `app.js` / `styles.css` / `industrix.db` / `industrx-professional-logo.png` — legacy prototype + reference data (preserved)
 
