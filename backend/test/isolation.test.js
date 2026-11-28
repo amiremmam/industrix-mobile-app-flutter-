@@ -351,6 +351,53 @@ test('isolation: shipments are visible to, and mutable by, parties only', async 
   assert.equal(db.get('SELECT status FROM shipments WHERE id = ?', [shipId]).status, 'delivered');
 });
 
+test('shipments: the delivery-OTP hash never appears in any response body', async () => {
+  // A six-digit OTP hashed with unsalted sha256 is recoverable by brute force in
+  // well under a second, so leaking `otp_hash` is the same as leaking the OTP.
+  // Both shipment reads used `SELECT *` / `SELECT s.*` and returned the column.
+  const rfq = await newRfq('RFQ otp hash leak');
+  const quote = await newQuote(rfq.id, 5000);
+  const order = await call('POST', `/quotes/${quote.id}/accept`, {}, buyerA.token);
+  const orderId = order.json.data.id;
+
+  const ship = await call('POST', `/orders/${orderId}/shipments`, {
+    carrier_company_id: carrier.companyId, cargo: 'otp leak probe',
+  }, buyerA.token);
+  assert.equal(ship.status, 201, JSON.stringify(ship.json));
+  const shipId = ship.json.data.id;
+
+  // It must really exist in the database, or this test would pass vacuously.
+  const stored = db.get('SELECT otp_hash FROM shipments WHERE id = ?', [shipId]).otp_hash;
+  assert.match(stored, /^[0-9a-f]{64}$/, 'the hash exists in the table');
+
+  const bodies = {
+    'POST /orders/:id/shipments (booker)': ship.json,
+    'GET /orders/:id (buyer)': (await call('GET', `/orders/${orderId}`, null, buyerA.token)).json,
+    'GET /orders/:id (supplier)': (await call('GET', `/orders/${orderId}`, null, supplierA.token)).json,
+    'GET /shipments (buyer)': (await call('GET', '/shipments?limit=100', null, buyerA.token)).json,
+    'GET /shipments (carrier)': (await call('GET', '/shipments?limit=100', null, carrier.token)).json,
+  };
+  for (const [label, body] of Object.entries(bodies)) {
+    const raw = JSON.stringify(body);
+    assert.ok(!raw.includes(stored), `${label} must not expose otp_hash`);
+    assert.ok(!/"otp_hash"/.test(raw), `${label} must not even name otp_hash`);
+  }
+
+  // Removing the field must not remove the feature: the buyer still receives the
+  // code, and only the buyer.
+  assert.equal(typeof ship.json.data.delivery_otp, 'string');
+  assert.match(ship.json.data.delivery_otp, /^\d{6}$/);
+  const supplierView = JSON.stringify((await call('GET', `/orders/${orderId}`, null, supplierA.token)).json);
+  assert.ok(!supplierView.includes(ship.json.data.delivery_otp), 'the supplier never sees the OTP');
+
+  // And proof still verifies against the stored hash.
+  await call('POST', `/shipments/${shipId}/events`, { status: 'picked_up' }, carrier.token);
+  await call('POST', `/shipments/${shipId}/events`, { status: 'in_transit' }, carrier.token);
+  await call('POST', `/shipments/${shipId}/events`, { status: 'out_for_delivery' }, carrier.token);
+  const proof = await call('POST', `/shipments/${shipId}/proof`, { otp: ship.json.data.delivery_otp }, buyerA.token);
+  assert.equal(proof.status, 200, JSON.stringify(proof.json));
+});
+
 test('isolation: notifications are per user, and marking read is scoped', async () => {
   const rfq = await newRfq('RFQ notification isolation');
   await newQuote(rfq.id);

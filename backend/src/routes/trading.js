@@ -180,6 +180,20 @@ function projectCompany(row, { full = false } = {}) {
   for (const key of COMPANY_PUBLIC_FIELDS) if (key in row) out[key] = row[key];
   return out;
 }
+// ── Shipments ──────────────────────────────────────────────────────────────
+// `otp_hash` is a sha256 of a six-digit code: with no salt it can be reversed by
+// trying all 900k codes in under a second, so a leaked hash is a leaked OTP. It
+// must never leave the database. The column is removed from every read rather
+// than relying on each handler to remember, because `SELECT *` makes the leak
+// re-appear the moment a new route copies the pattern.
+const SHIPMENT_SECRET_FIELDS = ['otp_hash'];
+function projectShipment(row) {
+  if (!row) return row;
+  const out = { ...row };
+  for (const key of SHIPMENT_SECRET_FIELDS) delete out[key];
+  return out;
+}
+
 /** Full record only for a member of that company or a platform admin. */
 function canSeeCompanyDetail(req, companyId) {
   if (req.roles.includes('super_admin')) return true;
@@ -469,7 +483,7 @@ router.get('/orders/:id', authRequired, (req, res, next) => {
     assertOrderParty(req, o);
     const items = query('SELECT * FROM order_items WHERE order_id = ?', [o.id]);
     const history = query('SELECT * FROM order_status_history WHERE order_id = ? ORDER BY id', [o.id]);
-    const shipments = query('SELECT * FROM shipments WHERE order_id = ?', [o.id]);
+    const shipments = query('SELECT * FROM shipments WHERE order_id = ?', [o.id]).map(projectShipment);
     res.json({ data: { ...o, items, history, shipments } });
   } catch (e) { next(e); }
 });
@@ -536,7 +550,7 @@ router.post('/orders/:id/shipments', authRequired, validate(shipSchema), (req, r
     // supplier the code needed to mark its own delivery as received.
     // In production this travels out of band (notification/SMS), never in a log.
     const callerIsBuyer = isParticipant(req, order.buyer_company_id);
-    const payload = { ...get('SELECT * FROM shipments WHERE id = ?', [id]) };
+    const payload = projectShipment(get('SELECT * FROM shipments WHERE id = ?', [id]));
     if (callerIsBuyer) payload.delivery_otp = otp;
     res.status(201).json({ data: payload });
   } catch (e) { next(e); }
@@ -555,7 +569,7 @@ router.get('/shipments', authRequired, (req, res) => {
   const total = query(`SELECT COUNT(*) AS c FROM shipments s LEFT JOIN orders o ON o.id=s.order_id WHERE ${where}`, params)[0].c;
   const rows = query(`SELECT s.* FROM shipments s LEFT JOIN orders o ON o.id=s.order_id WHERE ${where} ORDER BY s.id DESC LIMIT ? OFFSET ?`,
     [...params, limit, (page - 1) * limit]);
-  paged(res, rows, total, page, limit);
+  paged(res, rows.map(projectShipment), total, page, limit);
 });
 router.post('/shipments/:id/events', authRequired, (req, res, next) => {
   try {
@@ -572,7 +586,7 @@ router.post('/shipments/:id/events', authRequired, (req, res, next) => {
     run('UPDATE shipments SET status = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?', [status, req.params.id]);
     run('INSERT INTO shipment_events (shipment_id, status, note, created_by) VALUES (?,?,?,?)', [req.params.id, status, note || null, req.user.id]);
     audit(req.user.id, 'shipment.event', 'shipment', req.params.id, { status: s.status }, { status }, req.ip);
-    res.json({ data: get('SELECT * FROM shipments WHERE id = ?', [req.params.id]) });
+    res.json({ data: projectShipment(get('SELECT * FROM shipments WHERE id = ?', [req.params.id])) });
   } catch (e) { next(e); }
 });
 router.post('/shipments/:id/proof', authRequired, (req, res, next) => {
@@ -586,7 +600,7 @@ router.post('/shipments/:id/proof', authRequired, (req, res, next) => {
     if (!req.roles.includes('super_admin') && !isParticipant(req, s.order_id ? get('SELECT buyer_company_id FROM orders WHERE id = ?', [s.order_id])?.buyer_company_id : null)) {
       throw forbidden('Only the receiving company can confirm delivery');
     }
-    if (s.status === 'delivered') return res.json({ data: { verified: true, already: true, shipment: s } });
+    if (s.status === 'delivered') return res.json({ data: { verified: true, already: true, shipment: projectShipment(s) } });
     if (s.status === 'cancelled') throw conflict('A cancelled shipment cannot be confirmed as delivered');
 
     const ok = s.otp_hash === crypto.createHash('sha256').update(otp).digest('hex');
@@ -603,7 +617,7 @@ router.post('/shipments/:id/proof', authRequired, (req, res, next) => {
       run('INSERT INTO shipment_events (shipment_id, status, created_by) VALUES (?,?,?)', [req.params.id, 'delivered', req.user.id]);
     });
     audit(req.user.id, 'shipment.proof', 'shipment', req.params.id, null, { otp_verified: true }, req.ip);
-    res.json({ data: { verified: true, shipment: get('SELECT * FROM shipments WHERE id = ?', [req.params.id]) } });
+    res.json({ data: { verified: true, shipment: projectShipment(get('SELECT * FROM shipments WHERE id = ?', [req.params.id])) } });
   } catch (e) { next(e); }
 });
 
