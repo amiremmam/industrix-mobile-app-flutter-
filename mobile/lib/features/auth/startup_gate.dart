@@ -137,6 +137,11 @@ class _StartupGateState extends State<StartupGate> {
       return;
     }
 
+    // Reachable and no stored session: this is the ordinary first-run path.
+    // (Removing the old duplicate restore block also removed this line, which sent
+    // a signed-out user to a blank "checking" screen forever; two widget tests
+    // caught it in CI.)
+    setState(() => _phase = _Phase.login);
   }
 
   void _route(AuthSession session) {
