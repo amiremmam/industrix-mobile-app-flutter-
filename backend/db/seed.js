@@ -20,7 +20,19 @@ const { DatabaseSync } = require('node:sqlite');
 const { getDriver, run, get, query, close } = require('../src/db');
 const { hashPassword } = require('../src/auth');
 
-const LEGACY = path.join(__dirname, '..', '..', 'industrix.db');
+// Two sources, in order of preference:
+//   1. the full legacy prototype database on disk (untracked, owner-local);
+//   2. db/legacy-fixture.db, a COMMITTED fixture holding only the taxonomy and
+//      brand tables — no users, no password hashes, no company contacts.
+//
+// The fixture exists because the full file used to be tracked, and untracking it
+// silently removed 654 taxonomy nodes and 271 brands from every fresh clone and
+// from CI (caught by CI itself: 'expected >=15 taxonomy nodes, got 0'). Deleting
+// the legacy database was the right call for a public repository; losing the
+// catalogue it contained was not.
+const LEGACY_FULL = path.join(__dirname, '..', '..', 'industrix.db');
+const LEGACY_FIXTURE = path.join(__dirname, 'legacy-fixture.db');
+const LEGACY = fs.existsSync(LEGACY_FULL) ? LEGACY_FULL : LEGACY_FIXTURE;
 getDriver(); // initialise the configured driver (sqlite or postgres)
 
 

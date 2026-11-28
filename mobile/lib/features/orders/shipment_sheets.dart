@@ -161,6 +161,27 @@ class _BookCarrierSheetState extends State<BookCarrierSheet> {
   }
 }
 
+/// The legal next step from a shipment status, mirroring the server's transition
+/// graph. Offering an illegal step would only produce a 409, so the UI offers
+/// exactly the step the server will accept. `delivered` is never returned: it is
+/// reached only by presenting the recipient's code.
+///
+/// Top-level, not a static on the widget: it was first written as a static on the
+/// private State class, which is not reachable as `ShipmentActionsSheet.x` — CI
+/// caught it with three `undefined_method` errors in both the app and its test.
+String? nextShipmentStatus(String current) {
+  switch (current) {
+    case 'booked':
+      return 'picked_up';
+    case 'picked_up':
+      return 'in_transit';
+    case 'in_transit':
+      return 'out_for_delivery';
+    default:
+      return null;
+  }
+}
+
 /// Moving a shipment along its event graph, in the order the server allows.
 ///
 /// `delivered` is deliberately not offered: it is reachable only by presenting
@@ -184,22 +205,6 @@ class _ShipmentActionsSheetState extends State<ShipmentActionsSheet> {
   bool _busy = false;
   String? _error;
 
-  /// The legal next step from a status, mirroring the server's transition graph.
-  /// Offering an illegal step would only produce a 409, so the UI offers exactly
-  /// the step the server will accept.
-  static String? nextStatus(String current) {
-    switch (current) {
-      case 'booked':
-        return 'picked_up';
-      case 'picked_up':
-        return 'in_transit';
-      case 'in_transit':
-        return 'out_for_delivery';
-      default:
-        return null;
-    }
-  }
-
   Future<void> _advance(String target) async {
     setState(() {
       _busy = true;
@@ -222,7 +227,7 @@ class _ShipmentActionsSheetState extends State<ShipmentActionsSheet> {
   Widget build(BuildContext context) {
     final locale = Localizations.localeOf(context);
     final status = (widget.shipment['status'] ?? '').toString();
-    final next = nextStatus(status);
+    final next = nextShipmentStatus(status);
     return Padding(
       padding: const EdgeInsets.all(20),
       child: Column(
