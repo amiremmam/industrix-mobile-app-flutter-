@@ -18,7 +18,7 @@ npm ci
 cp .env.example .env          # local defaults are fine; nothing secret yet
 npm run migrate               # creates backend/data/industrix.db
 npm run seed                  # demo data: admin@industrix.local / Admin123!
-npm test                      # 112 tests, SQLite; npm run test:pg needs DATABASE_URL
+npm test                      # 118 tests, SQLite; npm run test:pg needs DATABASE_URL
 npm start                     # http://localhost:4000/api/v1/health
 ```
 

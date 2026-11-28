@@ -48,7 +48,7 @@ real staging deployment.
 ## Quick commands
 
 ```bash
-# Backend (112 tests: SQLite suite, real-PostgreSQL suite, isolation matrix, Firebase identity, uploads, logging)
+# Backend (118 tests: SQLite suite, real-PostgreSQL suite, isolation matrix, Firebase identity, uploads, logging)
 cd backend && npm ci && npm run migrate && npm run seed && npm test
 
 # Flutter (analyze + widget tests + dev APK)

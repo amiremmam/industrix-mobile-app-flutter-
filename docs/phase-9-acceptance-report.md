@@ -5,9 +5,9 @@
 **Verdict:** **Phase not accepted — security or isolation gap remains.**
 
 That verdict is deliberate and literal. Phase 9 is the security phase, and this
-run **found seventeen real defects** in the trading cycle — ten in the first pass,
-then seven more on a second pass after an external read-only audit (`f54a3bb`)
-challenged the first report. All are fixed and covered by permanent tests, which
+run **found twenty-three real defects** in the trading cycle — ten in the first
+pass, seven more after an external audit of `f54a3bb` challenged the first report,
+and six more from a second external audit aimed at shipping and delivery. All are fixed and covered by permanent tests, which
 is why the phase is close — but a phase that is still missing the per-environment
 and device evidence listed at the bottom cannot be called accepted. The phrase
 above is the required wording, and it stays until those items are closed.
@@ -51,6 +51,17 @@ token:
 | 16 | membership, not role, was the only requirement | any member could accept a quote or change an order — spending the company's money |
 | 17 | `rfq_item_id` not validated against the RFQ | a quote line could link to another request's item |
 
+**Third pass — shipping and delivery, from a second external audit:**
+
+| # | Defect | Impact |
+|---|---|---|
+| 18 | `delivered` publishable via the free-form events endpoint | any party, carrier included, could declare a delivery and skip the OTP entirely |
+| 19 | `carrier_company_id` never validated | a nonexistent id gave a 500; a *supplier* could be registered as carrier and inherit its read/write rights |
+| 20 | the OTP was returned to whoever booked | a supplier could book transport and receive the code proving its own goods arrived |
+| 21 | a failed OTP inserted `delivery_proofs(verified=0)` then threw | every wrong guess left a durable row that looked like evidence, unaudited |
+| 22 | any party, including the carrier, could present the OTP | the recipient's proof of receipt was not the recipient's |
+| 23 | order steps were not attributed to a role | a buyer could not prepare/ship, and a supplier could not run its own fulfilment (a regression introduced while fixing an earlier finding) |
+
 A further defect was a race, not a permission hole: accepting the same quote twice
 created **two orders**. It is now a conditional `UPDATE … WHERE status =
 'submitted'` claim, so the second attempt gets `409` and writes nothing.
@@ -76,7 +87,7 @@ part of.
 
 ## 9.2 The isolation matrix
 
-`backend/test/isolation.test.js` — 22 tests. It builds **its own** users and
+`backend/test/isolation.test.js` — 28 tests. It builds **its own** users and
 companies for each scenario through the public API and completes real progressive
 onboarding (company → address → business data + uploaded document). It never
 reuses `factory@demo.local` or any other shared demo account, because shared
@@ -105,8 +116,14 @@ looks normal when both are seeded.
 | Blind identity | on a blind RFQ the buyer sees the price but `supplier_ar`, `supplier_company_id` and `created_by` are all null, and the company id/name are absent from the raw JSON |
 | Recipients | the buyer sees both invitees, a recipient sees `[]` |
 | Item linkage | a quote line pointing at another RFQ's item is 400 and writes nothing; a genuine item is accepted |
+| Carrier validation | a nonexistent carrier id is 400 with no row; a supplier company used as carrier is 400 with no row; a real logistics company is accepted |
+| OTP confidentiality | the supplier books the transport and receives **no** `delivery_otp`; the buyer does |
+| Delivery proof gate | `delivered` via `/events` is 400 and the status stays `booked`; skipping `booked → out_for_delivery` is 409; the graph must be walked, then only `/proof` completes it |
+| OTP attempts | a wrong code is 400, writes **zero** `delivery_proofs` rows and emits one audited `shipment.proof_failed`; success is idempotent (one proof row for two calls) |
+| OTP actor | carrier and supplier get 403 on `/proof`; only the receiving company may confirm |
+| Order actor matrix | buyer 403 on preparing/shipping; supplier 200 on both, 403 on declaring delivery; buyer 200 on delivered/completed |
 
-Result: **22/22 on SQLite and 22/22 on real PostgreSQL 19.**
+Result: **28/28 on SQLite and 28/28 on real PostgreSQL 19.**
 
 Concurrency is asserted in two shapes, because they fail differently: eight
 simultaneous accepts of **one** quote (exactly one order), and two **different**
@@ -117,8 +134,8 @@ quotes accepted simultaneously (exactly one award, 201 + 409). Both run in the C
 
 | Check | Status | Evidence |
 |---|---|---|
-| Backend suite | **passed locally** | `cd backend && rm -rf data && npm run migrate && npm run seed && npm test` → **112 pass / 0 fail** |
-| Backend on real PostgreSQL | **passed locally** | `DATABASE_URL=… npm run test:pg` → 31/31 |
+| Backend suite | **passed locally** | `cd backend && rm -rf data && npm run migrate && npm run seed && npm test` → **118 pass / 0 fail** |
+| Backend on real PostgreSQL | **passed locally** | `DATABASE_URL=… npm run test:pg` → 37/37 |
 | Backend suite in CI | **passed CI** | `Backend (SQLite + PostgreSQL parity)` and `Backend on a real PostgreSQL 16 service` |
 | Dependency audit | **passed CI** | `npm audit --audit-level=high` |
 | Flutter analyze + tests | **passed CI** | `Flutter (analyze + tests + dev APK)` |
@@ -152,6 +169,12 @@ as "zero vulnerabilities":
    - Accepting a **foreign** quote answers `403` (from the company check) where the
      rest of the object layer answers `404`. The write is blocked and no order is
      created, but the status code is inconsistent with the no-probing rule.
+   - The Flutter order sheet now lists shipments and can confirm a delivery, but
+     there is still no screen for booking a carrier or driving shipment events;
+     those exist in the API and repository only.
+   - Shipment events have no per-role attribution: a carrier, buyer or supplier may
+     publish any legal event. Restricting *who* may publish *which* event needs a
+     product decision, and is left open rather than guessed.
    - There is no `is_blind` visibility rule for the RFQ **author** on historical
      awards; the mask is applied at read time only.
    - `AuthRepository._persist()` does not persist a rotated refresh token.

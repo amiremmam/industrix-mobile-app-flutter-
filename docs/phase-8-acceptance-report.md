@@ -45,7 +45,7 @@ absence of a PostgreSQL server in the environment; that block is gone.
 | Migrations are idempotent (`0 applied, 6 skipped`) | **passed CI** | same job, second `npm run migrate` |
 | Seed is re-runnable (second run imports 0 nodes) | **passed CI** | same job |
 | `test/postgres.parity.test.js` — 9 tests | **passed CI** | `npm run test:pg` |
-| `test/isolation.test.js` — 22 tests | **passed CI** | `npm run test:pg` |
+| `test/isolation.test.js` — 28 tests | **passed CI** | `npm run test:pg` |
 | Data survives a backend restart | **passed CI** | restart step, HTTP read-back, row count identical |
 | 8 concurrent accepts → exactly 1 order, 7 × 409 | **passed CI** | concurrency step |
 | Verified a second time on PostgreSQL 19 locally | passed locally | see the table below |
@@ -57,7 +57,7 @@ migrations complete on postgres (6 applied, 0 skipped)
 migrations complete on postgres (0 applied, 6 skipped)   # idempotent
 seed complete.                                            # first run
 legacy import: 0 taxonomy nodes, 0 brands                 # re-runnable
-# tests 31  # pass 31  # fail 0                           # parity + isolation
+# tests 37  # pass 37  # fail 0                           # parity + isolation
 PASS rows survived restart: 4
 201: 1 409: 7 other: []                                   # concurrency
 ```

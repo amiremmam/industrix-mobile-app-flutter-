@@ -2,7 +2,7 @@
 
 **Last updated:** 2026-11-27
 **Branch of record:** `arena/0ea29feb-industrix-mobile-app-flutter`
-**Commit of record:** `0b8c18c` · **CI run:** `46125034736` (all three jobs green)
+**Commit of record:** `efdc03f` · **CI run:** `46126345117` (all three jobs green)
 **Read this instead of trusting any other summary.** `docs/05-roadmap-and-phases.md`
 holds the phase table; this file holds the *truth* about each claim.
 
@@ -42,8 +42,8 @@ resources this work does not have. Nothing below records them as done.
 
 | Area | Status | Where the evidence is |
 |---|---|---|
-| Backend API (`/api/v1`) | **passed CI** — 112 tests on SQLite | `Backend (SQLite + PostgreSQL parity)` |
-| PostgreSQL portability | **passed CI** — 22 tests on a real PG 16.4 server | `Backend on a real PostgreSQL 16 service` |
+| Backend API (`/api/v1`) | **passed CI** — 118 tests on SQLite | `Backend (SQLite + PostgreSQL parity)` |
+| PostgreSQL portability | **passed CI** — 37 tests on a real PG 16.4 server | `Backend on a real PostgreSQL 16 service` |
 | Migrations | **passed CI** — apply to empty DB, then `0 applied, 6 skipped` | same job, step 7 |
 | Seed | **passed CI** — re-runnable, imports 0 nodes on second run | same job, step 8 |
 | Data durability | **passed CI** — survives a backend restart, read back over HTTP | same job, step 10 |
@@ -81,10 +81,11 @@ resources this work does not have. Nothing below records them as done.
 
 ## Security findings from this run
 
-**Seventeen defects** were found and fixed in the trading cycle — ten in the first
-pass, then seven more after an external read-only audit of `f54a3bb` was applied
-and every claim in it was reproduced. All were reachable by an ordinary
-authenticated account.
+**Twenty-three defects** were found and fixed in the trading cycle — ten in the
+first pass, seven more after an external read-only audit of `f54a3bb` was applied,
+and six more from a second audit aimed at shipping and delivery. Every claim in
+both audits was reproduced before being accepted. All were reachable by an
+ordinary authenticated account.
 
 **First pass:**
 
@@ -113,13 +114,33 @@ authenticated account.
 17. membership alone was enough: any member could accept a quote or move an order
 18. a quote line could reference another RFQ's item
 
-Items 11–18 are covered by `backend/test/isolation.test.js` (22 cases), which
+**Third pass** (shipping and delivery, audit-driven):
+
+19. `delivered` could be published through the free-form events endpoint, skipping
+    the OTP proof completely
+20. `carrier_company_id` was never validated: a nonexistent id gave a 500, and a
+    supplier could be registered as the carrier and inherit its rights
+21. the delivery OTP was handed to whoever booked the shipment, so a supplier could
+    receive the code that proves its own goods arrived
+22. a failed OTP wrote a durable `delivery_proofs(verified=0)` row and was not
+    audited
+23. any party, including the carrier, could present the OTP — it is the recipient's
+24. order steps had no actor model: requiring the buyer's owner for every step
+    blocked a supplier from fulfilling its own order (a regression introduced while
+    fixing an earlier finding)
+
+Items 11–24 are covered by `backend/test/isolation.test.js` (28 cases), which
 asserts the **database side effect** as well as the HTTP status, and which builds
 its own companies per scenario rather than reusing demo accounts.
 
 **Why the first pass missed them:** every fixture created a user that *owns a
 company*. A suite can only find what its account shapes can reach. That is now
 stated in the report rather than quietly fixed.
+
+**Why the third pass caught one of my own bugs:** the second audit asked "can a
+supplier move its own order forward?" — a question my end-to-end test never asked,
+because it always drove the order from the buyer's side. Two external audits found
+eleven defects that 13 green tests did not.
 
 **Scope of that claim:** these are the enumerated cases the suite tests. No
 penetration test, fuzzing, DAST, rate-limit test or third-party review was run.
