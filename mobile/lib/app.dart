@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'core/api/api_client.dart';
+import 'core/storage/token_store.dart';
 import 'core/theme/app_theme.dart';
 import 'features/home/home_screen.dart';
 
@@ -26,6 +27,11 @@ class _IndustrixAppState extends State<IndustrixApp> {
   }
 
   Future<void> _restore() async {
+    try {
+      await SecureTokenStore().migrateLegacy();
+    } catch (_) {
+      // Best-effort: legacy plaintext tokens are removed when the keystore is available.
+    }
     final prefs = await SharedPreferences.getInstance();
     final mode = prefs.getString('ix_theme') ?? 'system';
     final lang = prefs.getString('ix_lang') ?? 'ar';

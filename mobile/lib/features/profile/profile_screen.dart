@@ -3,6 +3,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../../core/api/api_client.dart';
 import '../../core/api/repositories.dart';
 import '../../core/l10n/app_strings.dart';
+import '../settings/server_settings_sheet.dart';
 
 class ProfileScreen extends StatefulWidget {
   const ProfileScreen({
@@ -104,6 +105,16 @@ class _ProfileScreenState extends State<ProfileScreen> {
           ],
           selected: {_mode},
           onSelectionChanged: (s) => _setTheme(s.first),
+        ),
+        const SizedBox(height: 16),
+        Card(
+          child: ListTile(
+            leading: const Icon(Icons.dns_outlined),
+            title: Text(AppStrings.get('serverSettings', locale)),
+            subtitle: Text(AppStrings.get('serverUrl', locale), maxLines: 1, overflow: TextOverflow.ellipsis),
+            trailing: const Icon(Icons.chevron_right),
+            onTap: () => ServerSettingsSheet.show(context, widget.api),
+          ),
         ),
         const SizedBox(height: 16),
         Text(AppStrings.get('language', locale), style: theme.textTheme.titleMedium),

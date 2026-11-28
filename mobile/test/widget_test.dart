@@ -5,6 +5,7 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:industrix/app.dart';
 import 'package:industrix/core/api/api_client.dart';
+import 'package:industrix/core/storage/token_store.dart';
 import 'package:industrix/core/api/repositories.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -57,14 +58,14 @@ void main() {
   setUp(() => SharedPreferences.setMockInitialValues({}));
 
   testWidgets('shows login screen when no token is stored', (tester) async {
-    await tester.pumpWidget(IndustrixApp(api: ApiClient(client: _mock())));
+    await tester.pumpWidget(IndustrixApp(api: ApiClient(client: _mock(), store: MemoryTokenStore())));
     await tester.pumpAndSettle();
     expect(find.byType(TextFormField), findsNWidgets(2));
     expect(find.text('INDUSTRIX'), findsNothing); // app bar only appears when signed in
   });
 
   testWidgets('successful login reveals catalog with API data', (tester) async {
-    await tester.pumpWidget(IndustrixApp(api: ApiClient(client: _mock())));
+    await tester.pumpWidget(IndustrixApp(api: ApiClient(client: _mock(), store: MemoryTokenStore())));
     await tester.pumpAndSettle();
     await tester.enterText(find.byType(TextFormField).first, 'factory@demo.local');
     await tester.enterText(find.byType(TextFormField).last, 'Factory123!');
@@ -77,7 +78,7 @@ void main() {
   });
 
   testWidgets('invalid credentials keep the user on the login screen', (tester) async {
-    await tester.pumpWidget(IndustrixApp(api: ApiClient(client: _mock(loginStatus: 401))));
+    await tester.pumpWidget(IndustrixApp(api: ApiClient(client: _mock(loginStatus: 401), store: MemoryTokenStore())));
     await tester.pumpAndSettle();
     await tester.enterText(find.byType(TextFormField).first, 'bad@x.local');
     await tester.enterText(find.byType(TextFormField).last, 'WrongPass1');
@@ -88,8 +89,12 @@ void main() {
   });
 
   testWidgets('Stored token skips login and shows the shell', (tester) async {
-    SharedPreferences.setMockInitialValues({'ix_token': 'access', 'ix_refresh': 'refresh'});
-    await tester.pumpWidget(IndustrixApp(api: ApiClient(client: _mock())));
+    await tester.pumpWidget(IndustrixApp(
+      api: ApiClient(
+        client: _mock(),
+        store: MemoryTokenStore({'ix_token': 'access', 'ix_refresh': 'refresh'}),
+      ),
+    ));
     await tester.pumpAndSettle();
     expect(find.byType(NavigationBar), findsOneWidget);
     expect(find.text('مضخة'), findsOneWidget, reason: 'visible: ${_visibleTexts(tester)}');

@@ -4,7 +4,10 @@ const jwt = require('jsonwebtoken');
 const { get, run } = require('./db');
 const { unauthorized } = require('./errors');
 
-const JWT_SECRET = process.env.JWT_SECRET || 'dev-only-change-me';
+const { resolveJwtSecret } = require('./config');
+// Production requires a strong explicit secret (see config.assertProductionConfig);
+// development/test may fall back to the documented dev secret.
+const JWT_SECRET = resolveJwtSecret(process.env, process.env.NODE_ENV === 'production');
 const ACCESS_TTL = process.env.JWT_ACCESS_TTL || '15m';
 const REFRESH_DAYS = Number(process.env.JWT_REFRESH_TTL_DAYS || 30);
 

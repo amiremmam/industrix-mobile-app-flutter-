@@ -34,7 +34,8 @@ void main() {
         'noQuotes','quotesCount','productsCount','offersTitle','noOffers','stock','compare','net','vat','shipping',
         'servicesC','grand','delivery','days','orderDetail','shipment','otp','verify','noOrders','notifications',
         'noNotifications','markAllRead','theme','themeLight','themeDark','themeSystem','language','myCompanies',
-        'roles','version','signedInAs',
+        'roles','version','signedInAs','serverSettings','serverHint','serverUrl','testConnection',
+        'serverOk','serverFail','save','placeholdersWarning',
       ];
       // 'days' is legitimately spelled the same in English, so compare coverage
       // instead of assuming a translation always differs from its key.
