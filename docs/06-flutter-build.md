@@ -34,7 +34,7 @@ Artifact sizes: arm64-v8a 18.9 MB · armeabi-v7a 16.6 MB · x86_64 20.2 MB.
 ## How to download (verified)
 Every push to this branch builds and publishes a pre-release tagged `apk-<sha7>`:
 
-- Latest: <https://github.com/amiremmam/industrix-mobile-app-flutter-/releases/tag/apk-78c1d1b>
+- Latest: <https://github.com/amiremmam/industrix-mobile-app-flutter-/releases/tag/apk-531e940>
   → `industrix-arm64-v8a.apk` (18.9 MB), `industrix-armeabi-v7a.apk` (16.6 MB),
   `industrix-x86_64.apk` (20.2 MB), `SHA256SUMS.txt`
 - Alternative: **Actions** → *Flutter APK* → latest green run → *Artifacts* → `industrix-apk`.
