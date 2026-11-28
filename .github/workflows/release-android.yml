@@ -71,12 +71,14 @@ jobs:
           } >> "$GITHUB_ENV"
 
       - name: Inject Firebase config
+        env:
+          FIREBASE_JSON: ${{ secrets.FIREBASE_GOOGLE_SERVICES_JSON }}
         run: |
-          if [ -z "${{ secrets.FIREBASE_GOOGLE_SERVICES_JSON }}" ]; then
+          if [ -z "$FIREBASE_JSON" ]; then
             echo "::error title=firebase::FIREBASE_GOOGLE_SERVICES_JSON is not set for this environment."
             exit 1
           fi
-          printf '%s' '${{ secrets.FIREBASE_GOOGLE_SERVICES_JSON }}' > android/app/google-services.json
+          printf '%s' "$FIREBASE_JSON" > android/app/google-services.json
 
       - name: Resolve API base URL
         run: |
