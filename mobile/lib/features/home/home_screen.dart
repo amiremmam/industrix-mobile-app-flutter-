@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 import '../../core/api/api_client.dart';
+import '../../core/storage/token_store.dart';
 import '../../core/l10n/app_strings.dart';
 import '../auth/login_screen.dart';
 import '../catalog/catalog_screen.dart';
@@ -24,6 +24,7 @@ class HomeScreen extends StatefulWidget {
 
 class _HomeScreenState extends State<HomeScreen> {
   late final ApiClient _api = widget.api ?? ApiClient();
+  final _store = SecureTokenStore();
   int _index = 0;
   bool? _loggedIn;
 
@@ -34,14 +35,18 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   Future<void> _checkAuth() async {
-    final prefs = await SharedPreferences.getInstance();
-    if (mounted) setState(() => _loggedIn = (prefs.getString('ix_token') ?? '').isNotEmpty);
+    try {
+      await _store.migrateLegacy();
+    } catch (_) {
+      // Migration is best-effort; a failure must not block sign-in.
+    }
+    final token = await _store.read(ApiClient.tokenKey);
+    if (mounted) setState(() => _loggedIn = (token ?? '').isNotEmpty);
   }
 
   Future<void> _logout() async {
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.remove('ix_token');
-    await prefs.remove('ix_refresh');
+    await _store.delete(ApiClient.tokenKey);
+    await _store.delete(ApiClient.refreshKey);
     if (mounted) setState(() => _loggedIn = false);
   }
 

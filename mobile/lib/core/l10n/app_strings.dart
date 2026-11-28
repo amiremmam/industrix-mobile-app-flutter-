@@ -66,6 +66,14 @@ abstract class AppStrings {
     'roles': 'الصلاحيات',
     'version': 'الإصدار',
     'signedInAs': 'مسجّل الدخول',
+    'serverSettings': 'إعدادات الخادم',
+    'serverHint': 'اتركه فارغاً للعودة إلى العنوان المدمج في البناء. أدخل عنوان الـ API ثم اختبر الاتصال.',
+    'serverUrl': 'عنوان الـ API',
+    'testConnection': 'اختبار الاتصال',
+    'serverOk': 'تم الاتصال بالخادم بنجاح',
+    'serverFail': 'تعذر الاتصال — تحقق من العنوان والشبكة',
+    'save': 'حفظ',
+    'placeholdersWarning': 'هذا البناء يشير إلى عنوان تجريبي. حدّد عنوان الخادم من الإعدادات.',
   };
   static const _en = {
     'appName': 'INDUSTRIX',
@@ -130,6 +138,14 @@ abstract class AppStrings {
     'roles': 'Roles',
     'version': 'Version',
     'signedInAs': 'Signed in as',
+    'serverSettings': 'Server settings',
+    'serverHint': 'Leave empty to use the URL baked into the build. Enter the API address and test the connection.',
+    'serverUrl': 'API URL',
+    'testConnection': 'Test connection',
+    'serverOk': 'Connected to the server',
+    'serverFail': 'Cannot reach the server — check the address and network',
+    'save': 'Save',
+    'placeholdersWarning': 'This build points at a placeholder URL. Set your server in Settings.',
   };
   static String get(String key, Locale locale) {
     final map = locale.languageCode == 'en' ? _en : _ar;

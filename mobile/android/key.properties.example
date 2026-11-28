@@ -1,0 +1,6 @@
+# Copy to mobile/android/key.properties for LOCAL release builds only.
+# In CI, provide the same values as repository secrets instead (no file needed).
+storeFile=/absolute/path/to/industrix-release.jks
+storePassword=change-me
+keyAlias=industrix
+keyPassword=change-me

@@ -1,4 +1,5 @@
 name: Flutter APK
+
 on:
   push:
     branches: [arena/0ea29feb-industrix-mobile-app-flutter, main]
@@ -32,25 +33,34 @@ jobs:
       - name: Versions
         run: flutter --version && java -version
 
+      - name: Resolve signing material
+        id: signing
+        env:
+          KS_B64: ${{ secrets.INDUSTRIX_KEYSTORE_BASE64 }}
+          KS_PASS: ${{ secrets.INDUSTRIX_KEYSTORE_PASSWORD }}
+          KS_ALIAS: ${{ secrets.INDUSTRIX_KEY_ALIAS }}
+          KS_KEYPASS: ${{ secrets.INDUSTRIX_KEY_PASSWORD }}
+        run: |
+          if [ -n "$KS_B64" ] && [ -n "$KS_PASS" ]; then
+            echo "$KS_B64" | base64 -d > "$RUNNER_TEMP/industrix-release.jks"
+            {
+              echo "INDUSTRIX_KEYSTORE_PATH=$RUNNER_TEMP/industrix-release.jks"
+              echo "INDUSTRIX_KEYSTORE_PASSWORD=$KS_PASS"
+              echo "INDUSTRIX_KEY_ALIAS=${KS_ALIAS:-industrix}"
+              echo "INDUSTRIX_KEY_PASSWORD=${KS_KEYPASS:-$KS_PASS}"
+            } >> "$GITHUB_ENV"
+            echo "signed=release" >> "$GITHUB_OUTPUT"
+            echo "Release keystore configured from repository secrets."
+          else
+            echo "signed=debug" >> "$GITHUB_OUTPUT"
+            echo "::warning title=signing::No release keystore secret found — the APK will be signed with the debug key and is NOT publishable."
+          fi
+
       - name: Pub get
         run: flutter pub get
 
       - name: Analyze
-        id: analyze
-        continue-on-error: true
-        run: |
-          set +e
-          flutter analyze --no-fatal-infos > analyze.txt 2>&1
-          code=$?
-          echo "exit=$code"
-          cat analyze.txt
-          {
-            echo "### flutter analyze (exit $code)"
-            echo '```'
-            tail -n 120 analyze.txt
-            echo '```'
-          } >> "$GITHUB_STEP_SUMMARY"
-          exit $code
+        run: flutter analyze --no-fatal-infos
 
       - name: Unit + widget tests
         run: |
@@ -58,15 +68,12 @@ jobs:
           flutter test --reporter expanded > test-output.txt 2>&1
           code=$?
           tail -n 80 test-output.txt
-          # Surface the failure MESSAGE lines as check-run annotations (log blobs are not
-          # always reachable from the agent). GitHub caps 10 error annotations per step.
           grep -aA 10 -E "The following .* was thrown" test-output.txt | grep -avE "^--$" | head -n 40 > diag.txt
           grep -aE "Expected:|Actual:|Which:|Failed assertion|RenderFlex|Bad state|is not a subtype" test-output.txt >> diag.txt
-          head -n 10 diag.txt \
-            | while IFS= read -r line; do
-                clean=$(printf '%s' "$line" | tr '\n' ' ' | tr -d '\r' | cut -c1-900)
-                [ -n "$clean" ] && echo "::error title=flutter-test::${clean}"
-              done
+          head -n 10 diag.txt | while IFS= read -r line; do
+            clean=$(printf '%s' "$line" | tr '\n' ' ' | tr -d '\r' | cut -c1-900)
+            [ -n "$clean" ] && echo "::error title=flutter-test::${clean}"
+          done
           { echo '### flutter test (exit '"$code"')'; echo '```'; head -n 60 diag.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
           exit $code
 
@@ -79,7 +86,7 @@ jobs:
             --dart-define=API_BASE_URL=${{ vars.API_BASE_URL || 'https://api.industrix.example/api/v1' }} > build-output.txt 2>&1
           code=$?
           tail -n 60 build-output.txt
-          { grep -aA 6 -E "FAILURE|What went wrong|error:|Execution failed|Exception" build-output.txt | head -n 40; tail -n 25 build-output.txt; } > build-diag.txt
+          { grep -aA 6 -E "FAILURE|What went wrong|error:|Execution failed" build-output.txt | head -n 40; tail -n 25 build-output.txt; } > build-diag.txt
           head -n 10 build-diag.txt | while IFS= read -r line; do
             clean=$(printf '%s' "$line" | tr '\n' ' ' | tr -d '\r' | cut -c1-900)
             [ -n "$clean" ] && echo "::error title=flutter-build::${clean}"
@@ -102,33 +109,37 @@ jobs:
           path: mobile/artifacts/*
           retention-days: 30
 
-      - uses: actions/upload-artifact@v4
-        with:
-          name: industrix-apk-verify
-          path: mobile/apk-verify.txt
-          retention-days: 30
-          if-no-files-found: warn
-
-      - name: Verify APK (package id, version, signing, SDK levels)
+      - name: Verify APK (package, version, SDK, signature, placeholder URL)
         run: |
           BT=$(ls $ANDROID_HOME/build-tools | sort -V | tail -n1)
           APK=artifacts/industrix-arm64-v8a.apk
           set +e
           $ANDROID_HOME/build-tools/$BT/aapt2 dump badging "$APK" > badging.txt 2>&1
-          grep -aE "^package:|^sdkVersion|^targetSdkVersion|^application-label|launchable-activity" badging.txt | head -n 10
           $ANDROID_HOME/build-tools/$BT/apksigner verify --print-certs "$APK" > certs.txt 2>&1
-          head -n 6 certs.txt
-          $ANDROID_HOME/build-tools/$BT/apksigner verify --verbose "$APK" > verify.txt 2>&1 || true
-          head -n 8 verify.txt
+          $ANDROID_HOME/build-tools/$BT/apksigner verify --verbose "$APK" > verify.txt 2>&1
           set -e
-          { echo '### APK verification'; echo '```'; cat badging.txt | head -n 12; echo; cat certs.txt | head -n 6; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          { echo '### APK verification'; echo '```'; head -n 12 badging.txt; echo; head -n 6 certs.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
 
-          # Machine-readable evidence: attached to the release and emitted as check notices.
           grep -aE "^package:|^sdkVersion|^targetSdkVersion|^application-label:|^launchable-activity" badging.txt > apk-verify.txt || true
-          { grep -aE "Signer #1 certificate DN|Verified using|Number of signers" certs.txt || true; } >> apk-verify.txt
-          { grep -aE "^Verifies|Verified using v[0-9]+ scheme|Number of signers" verify.txt | head -n 4 || true; } >> apk-verify.txt
+          { grep -aE "^Verifies|Verified using v[0-9] scheme" verify.txt | head -n 4 || true; } >> apk-verify.txt
           sha256sum "$APK" >> apk-verify.txt
-          head -n 8 apk-verify.txt | while IFS= read -r line; do echo "::notice title=apk::${line}"; done
+          head -n 10 apk-verify.txt | while IFS= read -r line; do echo "::notice title=apk::${line}"; done
+
+          # A store build must not point at a placeholder host.
+          if grep -aq "industrix.example" "$APK"; then
+            echo "::warning title=placeholder-url::This APK was built with the placeholder API_BASE_URL. Set the repository variable API_BASE_URL before publishing, or set the server address in the app's Settings."
+            echo "placeholder-url: yes" >> apk-verify.txt
+          else
+            echo "placeholder-url: no" >> apk-verify.txt
+          fi
+
+      - name: Signing summary
+        run: |
+          if [ "${{ steps.signing.outputs.signed }}" = "release" ]; then
+            echo "Signed with the configured release keystore (publishable)." >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "Signed with the **debug** keystore — for internal testing only (not publishable)." >> "$GITHUB_STEP_SUMMARY"
+          fi
 
   release:
     name: Publish APK release
@@ -160,13 +171,14 @@ jobs:
             | `industrix-armeabi-v7a.apk` | Older 32-bit devices |
             | `industrix-x86_64.apk` | Emulators |
 
-            Verified with `aapt2 dump badging` + `apksigner verify` in the build job
-            (`package com.industrix.app`, versionName 1.0.0, compile/target SDK 36, min SDK 23,
-            signature **Verifies** with APK Signature Scheme v2).
+            **Point the app at your server**: open *Account → Server settings*, enter the API URL
+            (e.g. `https://api.your-domain.com`) and tap **Test connection**. No rebuild needed.
 
-            Signed with the Flutter **debug keystore** — installable for testing, not a store build.
-            The API base URL is compiled in; rebuild with
-            `--dart-define=API_BASE_URL=https://your-api/api/v1` to point at a server.
+            Verified in CI with `aapt2 dump badging` + `apksigner verify` (see the run's check notices
+            for package id, SDK levels, signature schemes and SHA-256).
+
+            Signing: release keystore when `INDUSTRIX_KEYSTORE_BASE64`/`INDUSTRIX_KEYSTORE_PASSWORD`
+            secrets exist, otherwise the debug keystore (internal testing only).
           files: |
             apk/industrix-arm64-v8a.apk
             apk/industrix-armeabi-v7a.apk

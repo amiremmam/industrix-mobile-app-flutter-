@@ -14,6 +14,9 @@ function errorHandler(err, req, res, next) {
   if (err instanceof ApiError) {
     return res.status(err.status).json({ error: { code: err.code, message: err.message, details: err.details || null } });
   }
+  if (err && typeof err.message === 'string' && err.message.startsWith('Origin not allowed by CORS')) {
+    return res.status(403).json({ error: { code: 'CORS_FORBIDDEN', message: 'Origin not allowed' } });
+  }
   if (err && err.code === 'LIMIT_FILE_SIZE') {
     return res.status(400).json({ error: { code: 'FILE_TOO_LARGE', message: 'File too large' } });
   }

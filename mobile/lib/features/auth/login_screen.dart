@@ -1,11 +1,10 @@
 import 'package:flutter/material.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 import '../../core/api/api_client.dart';
 import '../../core/l10n/app_strings.dart';
+import '../../core/storage/token_store.dart';
 
-/// Login screen — persists JWT + rotating refresh token.
-/// Tokens are stored in SharedPreferences for this milestone; swap to
-/// flutter_secure_storage (Keychain/Keystore) before production release.
+/// Login screen — persists JWT + rotating refresh token in the platform
+/// keystore via [SecureTokenStore] (Android Keystore / iOS Keychain).
 class LoginScreen extends StatefulWidget {
   const LoginScreen({super.key, required this.api, required this.onLoggedIn});
   final ApiClient api;
@@ -17,6 +16,7 @@ class LoginScreen extends StatefulWidget {
 class _LoginScreenState extends State<LoginScreen> {
   final _identifier = TextEditingController();
   final _password = TextEditingController();
+  final _store = SecureTokenStore();
   final _formKey = GlobalKey<FormState>();
   bool _busy = false;
   String? _error;
@@ -30,9 +30,9 @@ class _LoginScreenState extends State<LoginScreen> {
         'identifier': _identifier.text.trim(),
         'password': _password.text,
       }) as Map<String, dynamic>;
-      final prefs = await SharedPreferences.getInstance();
-      await prefs.setString('ix_token', data['accessToken'] as String);
-      await prefs.setString('ix_refresh', data['refreshToken'] as String);
+      // Tokens go to the platform keystore, never to plain preferences.
+      await _store.write(ApiClient.tokenKey, data['accessToken'] as String);
+      await _store.write(ApiClient.refreshKey, data['refreshToken'] as String);
       widget.onLoggedIn();
     } on ApiException catch (e) {
       if (mounted) setState(() => _error = e.statusCode == 401 ? AppStrings.get('invalidLogin', locale) : e.message);

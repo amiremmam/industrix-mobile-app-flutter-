@@ -11,3 +11,7 @@ mobile/android/local.properties
 mobile/android/.gradle/
 mobile/android/app/.cxx/
 mobile/artifacts/
+# Android signing material must never be committed
+mobile/android/key.properties
+*.jks
+*.keystore

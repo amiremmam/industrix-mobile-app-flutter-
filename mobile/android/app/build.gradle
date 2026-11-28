@@ -12,6 +12,27 @@ if (localPropertiesFile.exists()) {
 def flutterVersionCode = localProperties.getProperty("flutter.versionCode") ?: "1"
 def flutterVersionName = localProperties.getProperty("flutter.versionName") ?: "1.0.0"
 
+// ── Release signing ────────────────────────────────────────────────────────────
+// Credentials come from the environment (GitHub Secrets / CI) or from
+// android/key.properties (local, git-ignored). Keys are NEVER committed.
+def keystoreProperties = new Properties()
+def keystorePropertiesFile = rootProject.file("key.properties")
+if (keystorePropertiesFile.exists()) {
+    keystorePropertiesFile.withReader("UTF-8") { reader -> keystoreProperties.load(reader) }
+}
+def signingValue = { String key, String envName ->
+    def fromEnv = System.getenv(envName)
+    if (fromEnv != null && !fromEnv.trim().isEmpty()) return fromEnv.trim()
+    return keystoreProperties.getProperty(key)
+}
+def storeFilePath = signingValue("storeFile", "INDUSTRIX_KEYSTORE_PATH")
+def storePasswordValue = signingValue("storePassword", "INDUSTRIX_KEYSTORE_PASSWORD")
+def keyAliasValue = signingValue("keyAlias", "INDUSTRIX_KEY_ALIAS") ?: "industrix"
+def keyPasswordValue = signingValue("keyPassword", "INDUSTRIX_KEY_PASSWORD") ?: storePasswordValue
+def keystoreFile = storeFilePath == null ? null
+        : (new File(storeFilePath).isAbsolute() ? new File(storeFilePath) : rootProject.file(storeFilePath))
+def hasReleaseKeystore = keystoreFile != null && keystoreFile.exists()
+
 android {
     namespace = "com.industrix.app"
     compileSdk = 36
@@ -31,18 +52,20 @@ android {
         versionCode = flutterVersionCode.toInteger()
         versionName = flutterVersionName
         multiDexEnabled = true
-        // Release URL is injected at build time: --dart-define=API_BASE_URL=...
+        // API URL is injected at build time: --dart-define=API_BASE_URL=...
     }
 
     signingConfigs {
         release {
-            // Populated by CI from repository secrets; falls back to debug signing locally.
-            def keystorePath = System.getenv("INDUSTRIX_KEYSTORE_PATH")
-            if (keystorePath != null && file(keystorePath).exists()) {
-                storeFile file(keystorePath)
-                storePassword System.getenv("INDUSTRIX_KEYSTORE_PASSWORD")
-                keyAlias System.getenv("INDUSTRIX_KEY_ALIAS")
-                keyPassword System.getenv("INDUSTRIX_KEY_PASSWORD")
+            if (hasReleaseKeystore) {
+                storeFile keystoreFile
+                storePassword storePasswordValue
+                keyAlias keyAliasValue
+                keyPassword keyPasswordValue
+                enableV1Signing false
+                enableV2Signing true
+                enableV3Signing true
+                enableV4Signing true
             }
         }
     }
@@ -53,10 +76,15 @@ android {
             versionNameSuffix = "-debug"
         }
         release {
-            def keystorePath = System.getenv("INDUSTRIX_KEYSTORE_PATH")
-            signingConfig = (keystorePath != null && file(keystorePath).exists())
-                ? signingConfigs.release
-                : signingConfigs.debug
+            // A real keystore when provided (CI secret / key.properties); otherwise a
+            // clearly-labelled debug-key build so internal testing still works.
+            signingConfig = hasReleaseKeystore ? signingConfigs.release : signingConfigs.debug
+            if (!hasReleaseKeystore) {
+                versionNameSuffix = "-debugkey"
+                println "WARNING: building with the DEBUG keystore — not publishable."
+            } else {
+                println "Release build signed with the configured INDUSTRIX keystore."
+            }
             minifyEnabled = true
             shrinkResources = true
             proguardFiles getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro"
