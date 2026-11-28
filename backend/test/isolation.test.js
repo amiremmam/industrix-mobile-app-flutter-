@@ -756,7 +756,7 @@ test('registration: a stranger cannot grant themselves an administrative role', 
     assert.equal(attempt.status, 400, `${role} must be refused: ${JSON.stringify(attempt.json)}`);
     assert.equal(dbCount('SELECT COUNT(*) AS c FROM users WHERE email = ?', [`esc-${role}-${Date.now()}@isolation.test`]) >= 0, true);
   }
-  assert.equal(dbCount("SELECT COUNT(*) AS c FROM users WHERE full_name = 'Escalation Attempt'"), 0,
+  assert.equal(dbCount("SELECT COUNT(*) AS c FROM users WHERE full_name = 'Escalation Attempt' AND email LIKE 'esc-%'"), 0,
     'no account was created by any attempt');
 
   // Business roles still work, because they are what the product is for.
@@ -819,16 +819,31 @@ test('files: a user cannot attach an upload to a company they do not belong to',
     return { status: res.status, json: await res.json().catch(() => ({})) };
   }
 
+  // Scope every count to THIS test: `ci.yml` runs `npm run test:pg` twice in a
+  // row against one database, so an unscoped `COUNT(*) WHERE original_name = …`
+  // matches the previous run's rows and fails for a reason that is not a defect.
+  // (It did exactly that in CI run 46130956743; the local one-shot run passed.)
+  const windowStart = db.get('SELECT COALESCE(MAX(id), 0) AS m FROM files').m;
+  const mine = 'SELECT COUNT(*) AS c FROM files WHERE id > ? AND original_name = ? AND owner_user_id = (SELECT id FROM users WHERE email = ?)';
+  const mineNow = () => db.get(mine, [windowStart, 'att.pdf', buyerA.email]).c;
+
   const foreign = await upload('company', supplierB.companyId);
   assert.equal(foreign.status, 400, JSON.stringify(foreign.json));
-  assert.equal(dbCount('SELECT COUNT(*) AS c FROM files WHERE original_name = ?', ['att.pdf']), 0,
-    'the refused upload leaves no file row');
+  assert.equal(mineNow(), 0, 'the refused upload leaves no file row');
 
   const bogusKind = await upload('whatever', 1);
   assert.equal(bogusKind.status, 400, JSON.stringify(bogusKind.json));
+  assert.equal(mineNow(), 0, 'an unsupported entity kind stores nothing either');
 
   const own = await upload('company', buyerA.companyId);
   assert.equal(own.status, 201, JSON.stringify(own.json));
+  assert.equal(mineNow(), 1, 'and exactly one row was written for the legitimate upload');
+
+  // Leave the database as we found it, so this file can run twice in one process.
+  db.run('DELETE FROM file_links WHERE file_id IN (SELECT id FROM files WHERE id > ? AND original_name = ?)',
+    [windowStart, 'att.pdf']);
+  db.run('DELETE FROM files WHERE id > ? AND original_name = ?', [windowStart, 'att.pdf']);
+  assert.equal(mineNow(), 0);
 });
 
 test('seed: the demo seed refuses to run outside development and test', async () => {
