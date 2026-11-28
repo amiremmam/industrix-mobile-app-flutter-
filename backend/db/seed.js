@@ -188,8 +188,16 @@ async function main() {
   }
 
   // ── Demo products + offers (from legacy 7) ─────────────────────────────
+  //
+  // This block used to assume the taxonomy existed: when `industrix.db` was
+  // absent (i.e. every fresh clone, and now every clone of a public repository
+  // where the file is untracked) `productScheme` was undefined and `leaf.id`
+  // threw `TypeError: Cannot read properties of undefined`. The demo rows are
+  // optional, so their absence must skip the block, not abort the whole seed.
   const productScheme = get("SELECT id FROM taxonomy_schemes WHERE key='product'");
-  const leaf = get('SELECT id FROM taxonomy_nodes WHERE scheme_id=? ORDER BY level DESC, id LIMIT 1', [productScheme.id]);
+  const leaf = productScheme
+    ? get('SELECT id FROM taxonomy_nodes WHERE scheme_id=? ORDER BY level DESC, id LIMIT 1', [productScheme.id])
+    : null;
   const siemens = get('SELECT id FROM brands WHERE name = ?', ['Siemens']);
   const demoProducts = [
     ['IND-ELC-0001', 'متحكم منطقي مبرمج PLC S7-1200', 'Programmable Logic Controller S7-1200', siemens && siemens.id],
@@ -197,7 +205,10 @@ async function main() {
     ['IND-MEC-0001', 'مضخة طرد مركزي أفقية 5.5 حصان', 'Horizontal Centrifugal Pump 5.5 HP', null],
     ['IND-CHEM-0001', 'زيت ترسيد ISO VG 220', 'Gear Oil ISO VG 220', null],
   ];
-  for (const [sku, ar, en, brandId] of demoProducts) {
+  if (!leaf) {
+    console.log('seed: taxonomy is empty (legacy industrix.db absent) — skipping demo products/offers');
+  }
+  for (const [sku, ar, en, brandId] of (leaf ? demoProducts : [])) {
     let p = get('SELECT id FROM products WHERE sku = ?', [sku]);
     if (!p) {
       const { id } = run('INSERT INTO products (sku, name_ar, name_en, taxonomy_node_id, brand_id, status, created_by) VALUES (?,?,?,?,?,?,?)',
