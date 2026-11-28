@@ -1,15 +1,21 @@
 # Database layer
 
-INDUSTRIX uses **one SQL schema** and **one driver interface**, with two engines:
+INDUSTRIX uses **one SQL schema** and **one driver interface**, with three drivers:
 
 | Environment | Engine | How it is selected |
 | --- | --- | --- |
 | Development / tests | SQLite (`node:sqlite`) | default, `DATABASE_PATH` (default `backend/data/industrix.db`) |
-| Tests & CI (PostgreSQL) | PostgreSQL 19 via PGlite (wasm, in-process) | `PGLITE=1` |
-| Staging / production | **Managed PostgreSQL** (Supabase) | `DATABASE_URL` or `PG_URL` |
+| Tests with no server | PGlite (wasm, in-process — **a fake, not PostgreSQL**) | `PGLITE=1` |
+| CI + PostgreSQL test suite | **Real PostgreSQL** (`postgres:16.4` service container) | `DATABASE_URL` |
+| Staging / production | **Managed PostgreSQL** (Supabase / Cloud SQL) | `DATABASE_URL` |
 
 SQLite exists only for developer ergonomics and unit tests. It is **never** a
-production source of truth.
+production source of truth, and `src/config.js` refuses to boot production on it.
+
+PGlite is kept because it runs anywhere and catches dialect mistakes quickly, but
+it is **not** evidence about managed PostgreSQL: a query can pass on PGlite and
+fail on a real server (`GROUP_CONCAT` did exactly that). Acceptance evidence comes
+from the `postgres` CI job. See `PG-CUTOVER.md`.
 
 ## Why the API is synchronous
 

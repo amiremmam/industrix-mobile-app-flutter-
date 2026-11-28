@@ -35,6 +35,7 @@ Environment secrets are used so a staging build can never read a production key.
 | `CORS_ORIGIN` | `https://app.industrix.app,https://admin.industrix.app` | explicit list |
 | `FIREBASE_PROJECT_ID` | `industrix-prod` | per environment |
 | `STORAGE_BUCKET` | `industrix-private-prod` | private bucket |
+| `SECRET_VERSION` | `1` | **required**: pins every Secret Manager version used by a deploy. `:latest` is refused because it lets a redeploy silently change credentials |
 | `STAGING_API_BASE_URL` | `https://api-staging.industrix.app/api/v1` | Flutter staging build |
 | `PRODUCTION_API_BASE_URL` | `https://api.industrix.app/api/v1` | Flutter production build |
 
@@ -58,6 +59,31 @@ The deploy workflow mounts these by name. Create them once per project:
 printf '%s' "<value>" | gcloud secrets create JWT_SECRET --data-file=-
 printf '%s' "<value>" | gcloud secrets versions add JWT_SECRET --data-file=-
 ```
+
+### Version pinning
+
+The deploy mounts **a specific version**, never `latest`:
+
+```
+--set-secrets "JWT_SECRET=JWT_SECRET:${SECRET_VERSION},…"
+```
+
+`SECRET_VERSION` is a repository/environment variable. Publishing a new secret
+value does **not** change what the next deploy runs until that variable is bumped,
+and bumping it is a reviewed change.
+
+### Rotation, and what changing `JWT_SECRET` actually does
+
+| Secret | Rotating it means | Effect |
+| --- | --- | --- |
+| `JWT_SECRET` | new random value, new version, bump `SECRET_VERSION`, redeploy | **every access token is invalidated immediately** — all clients must re-authenticate. Refresh tokens keep working, because they are stored as SHA-256 hashes in `sessions`, not derived from the secret. Expect a re-login wave; rotate outside peak hours. |
+| `DATABASE_URL` | new connection string (e.g. after a password change) | in-flight requests fail; no data change |
+| `SUPABASE_SERVICE_ROLE_KEY` | regenerate in Supabase | uploads fail until the new version is live |
+| `SUPABASE_URL` | only on project migration | existing signed URLs stop working |
+
+Rotate on a schedule and on any suspicion of exposure. Never paste a value into
+chat, an issue, or a commit — write it into Secret Manager and reference the
+**name**.
 
 ## 4. Flutter build-time values
 
