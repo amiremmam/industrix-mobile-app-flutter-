@@ -53,6 +53,58 @@ test('pg: driver selected PostgreSQL, not SQLite', () => {
   assert.equal(db.dialect(), 'postgres');
 });
 
+test('pg: identity link and account state work on PostgreSQL', async () => {
+  const db = require('../src/db');
+  const { id } = db.run(
+    `INSERT INTO users (firebase_uid, auth_provider, email, password_hash, full_name, account_type, account_state, email_verified)
+     VALUES (?,?,?,?,?,?,?,?)`,
+    ['pg-uid-1', 'password', 'pg-user@example.com', 'firebase-managed', 'مستخدم PostgreSQL', 'supplier', 'profile_incomplete', 1],
+  );
+  assert.ok(id > 0, 'PostgreSQL identity returns the generated id');
+
+  const row = db.get('SELECT * FROM users WHERE firebase_uid = ?', ['pg-uid-1']);
+  assert.equal(row.account_state, 'profile_incomplete');
+  assert.equal(Number(row.email_verified), 1);
+
+  // The unique index must prevent two accounts sharing one Firebase identity.
+  assert.throws(
+    () => db.run(
+      `INSERT INTO users (firebase_uid, password_hash, full_name) VALUES (?,?,?)`,
+      ['pg-uid-1', 'firebase-managed', 'تكرار'],
+    ),
+    /unique|duplicate/i,
+  );
+
+  // Progressive onboarding state lives in PostgreSQL, not in the client.
+  const accounts = require('../src/accounts');
+  assert.equal(accounts.accountState(row), 'profile_incomplete');
+  const onboarding = accounts.onboardingStatus(row);
+  assert.deepEqual(onboarding.missing, ['company']);
+  assert.equal(onboarding.verifiedBadge, false);
+});
+
+test('pg: company documents gate the supplier features', async () => {
+  const db = require('../src/db');
+  const accounts = require('../src/accounts');
+  const user = db.get("SELECT * FROM users WHERE firebase_uid = 'pg-uid-1'");
+  const { id: companyId } = db.run(
+    "INSERT INTO companies (name_ar, type, governorate_id, verification_status) VALUES (?,?,?, 'pending')",
+    ['شركة PG للتوريدات', 'supplier', db.get('SELECT id FROM governorates LIMIT 1').id],
+  );
+  db.run('INSERT INTO company_members (company_id, user_id, role_in_company) VALUES (?,?,?)',
+    [companyId, user.id, 'owner']);
+
+  // Missing paperwork blocks quoting with a machine-readable reason.
+  assert.throws(() => accounts.assertFeatureAccess(user, 'submit_quote'), /supplier_documents/);
+
+  // An approved document unlocks it, and the badge follows the database value.
+  db.run("INSERT INTO company_documents (company_id, kind, status) VALUES (?, 'commercial_register', 'approved')",
+    [companyId]);
+  assert.doesNotThrow(() => accounts.assertFeatureAccess(user, 'submit_quote'));
+  db.run("UPDATE companies SET verification_status = 'verified' WHERE id = ?", [companyId]);
+  assert.equal(accounts.onboardingStatus(user).verifiedBadge, true);
+});
+
 test('pg: health and readiness pass against a live database', async () => {
   const health = await call('GET', '/health');
   assert.equal(health.status, 200);
