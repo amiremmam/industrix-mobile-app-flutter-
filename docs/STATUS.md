@@ -2,11 +2,12 @@
 
 **Last updated:** 2026-11-27 (fifth security pass)
 **Branch of record:** `arena/0ea29feb-industrix-mobile-app-flutter`
-**Commit of record:** `6921d40` · **CI run:** `46132532444` (all three jobs green)
+**Commit of record:** `05c9b29` · **CI run:** `46133195964` (all three jobs green)
 The fifth pass landed in `6897ab8` and failed CI on a defect in its own new test
-(`46130956743`); `f05aa81` scoped that test and `6921d40` is the green commit.
-Documentation-only commits after this one are re-verified by the same workflow on
-push; no claim is made about a commit that has not run.
+(`46130956743`); `f05aa81` scoped that test. `6921d40` (`46132532444`) and
+`05c9b29` (`46133195964`) are both green tree states. This header is not edited
+again for documentation-only commits: every push runs the same workflow, and the
+newest run for this branch is the one to read.
 **Read this instead of trusting any other summary.** `docs/05-roadmap-and-phases.md`
 holds the phase table; this file holds the *truth* about each claim.
 
