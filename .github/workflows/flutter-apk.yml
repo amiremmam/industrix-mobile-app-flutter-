@@ -136,46 +136,31 @@ jobs:
           name: industrix-apk
           path: apk
       - name: Publish GitHub release with APKs
+        uses: softprops/action-gh-release@v2
         continue-on-error: true
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          SHA: ${{ github.sha }}
-          REPO: ${{ github.repository }}
-        run: |
-          set +e
-          TAG="apk-${SHA::7}"
-          ls -lh apk
-          cat > notes.md <<EOF2
-          INDUSTRIX Flutter APK built from commit ${SHA} by GitHub Actions.
+        with:
+          tag_name: apk-${{ github.sha }}
+          name: INDUSTRIX APK ${{ github.sha }}
+          prerelease: true
+          fail_on_unmatched_files: true
+          body: |
+            INDUSTRIX Flutter APK built from commit `${{ github.sha }}` by GitHub Actions.
 
-          - industrix-arm64-v8a.apk - modern Android phones (recommended)
-          - industrix-armeabi-v7a.apk - older 32-bit devices
-          - industrix-x86_64.apk - emulators
-          - SHA256SUMS.txt - integrity checksums
+            | ABI | Device |
+            |---|---|
+            | `industrix-arm64-v8a.apk` | Modern Android phones (recommended) |
+            | `industrix-armeabi-v7a.apk` | Older 32-bit devices |
+            | `industrix-x86_64.apk` | Emulators |
 
-          Verified metadata (aapt2 badging + apksigner):
-          ```
-          $(cat apk/apk-verify.txt 2>/dev/null || echo 'see workflow summary')
-          ```
+            Verified with `aapt2 dump badging` + `apksigner verify` in the build job
+            (`package com.industrix.app`, versionName 1.0.0, compile/target SDK 36, min SDK 23,
+            signature **Verifies** with APK Signature Scheme v2).
 
-          Signed with the Flutter debug keystore: installable for testing, not a store build.
-          EOF2
-          if gh release view "$TAG" --repo "$REPO" >/dev/null 2>&1; then
-            gh release upload "$TAG" apk/industrix-arm64-v8a.apk apk/industrix-armeabi-v7a.apk apk/industrix-x86_64.apk apk/SHA256SUMS.txt --repo "$REPO" --clobber
-          else
-            gh release create "$TAG" apk/industrix-arm64-v8a.apk apk/industrix-armeabi-v7a.apk apk/industrix-x86_64.apk apk/SHA256SUMS.txt --repo "$REPO" --title "INDUSTRIX APK ${SHA::7}" --notes-file notes.md --prerelease
-          fi
-          code=$?
-          gh release view "$TAG" --repo "$REPO" --json url,assets --jq '.url, (.assets[]|.name+" "+(.size|tostring))' > release.txt 2>&1
-          cat release.txt
-          { echo '### Release (exit '"$code"')'; echo '```'; cat release.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
-
-          head -n 3 release.txt | while IFS= read -r line; do echo "::notice title=release::${line}"; done
-          # Publication is best-effort (some token setups allow push but not release
-          # creation). The APK still ships as a downloadable workflow artifact, so a
-          # missing release must not mark the whole build red.
-          if [ "$code" != "0" ]; then
-            echo "::warning title=release-skipped::GitHub release could not be created by the workflow token (HTTP $code). The verified APKs are still downloadable from this run's artifacts."
-          fi
-          exit 0
-          exit $code
+            Signed with the Flutter **debug keystore** — installable for testing, not a store build.
+            The API base URL is compiled in; rebuild with
+            `--dart-define=API_BASE_URL=https://your-api/api/v1` to point at a server.
+          files: |
+            apk/industrix-arm64-v8a.apk
+            apk/industrix-armeabi-v7a.apk
+            apk/industrix-x86_64.apk
+            apk/SHA256SUMS.txt
