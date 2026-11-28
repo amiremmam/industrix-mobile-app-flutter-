@@ -1,0 +1,127 @@
+# INDUSTRIX — single status document
+
+**Last updated:** 2026-11-27
+**Branch of record:** `arena/0ea29feb-industrix-mobile-app-flutter`
+**Commit of record:** `41c7910` · **CI run:** `46120484443`
+**Read this instead of trusting any other summary.** `docs/05-roadmap-and-phases.md`
+holds the phase table; this file holds the *truth* about each claim.
+
+---
+
+## The one-paragraph answer
+
+The backend, the database portability, the security model, the CI pipeline and the
+deployment pipeline are **implemented and verified by automated tests running in
+CI against a real PostgreSQL 16 server**. The platform has **never been deployed
+to a live environment**, **never run on a physical device**, and **never produced a
+signed store artifact**. Those are owner actions that require credentials and paid
+resources this work does not have. Nothing below records them as done.
+
+## Label legend
+
+| Label | Means |
+|---|---|
+| **code exists** | written and in the repo; nothing more |
+| **passed locally** | executed in the sandbox on this branch; command given |
+| **passed CI** | executed by GitHub Actions on a named commit |
+| **tested on live Staging** | executed against a deployed staging URL |
+| **tested on real production device** | executed on physical hardware |
+| **pending owner resource** | needs an account, credential, payment or authorisation |
+
+## The three distinctions that matter
+
+1. **Code exists ≠ deployed.** The deploy workflow has never run. No URL exists.
+2. **CI green ≠ device acceptance.** CI builds a **dev-flavor APK** signed with a
+   debug key. That is not a store AAB and it has not been installed on a phone.
+3. **PGlite ≠ managed PostgreSQL.** PGlite is an in-process fake and is labelled as
+   one. Acceptance evidence is the `postgres:16.4` service container in CI. The
+   difference is not academic: `GROUP_CONCAT` passed on PGlite and returned **500
+   on real PostgreSQL** until it was fixed.
+
+## Status by area
+
+| Area | Status | Where the evidence is |
+|---|---|---|
+| Backend API (`/api/v1`) | **passed CI** — 103 tests on SQLite | `Backend (SQLite + PostgreSQL parity)` |
+| PostgreSQL portability | **passed CI** — 22 tests on a real PG 16.4 server | `Backend on a real PostgreSQL 16 service` |
+| Migrations | **passed CI** — apply to empty DB, then `0 applied, 6 skipped` | same job, step 7 |
+| Seed | **passed CI** — re-runnable, imports 0 nodes on second run | same job, step 8 |
+| Data durability | **passed CI** — survives a backend restart, read back over HTTP | same job, step 10 |
+| Double-accept race | **passed CI** — 8 concurrent accepts → 1 order + 7 × 409 | same job, step 11 |
+| Authorisation / isolation | **passed CI** — 13-case matrix, per-object, DB side effects asserted | `backend/test/isolation.test.js` |
+| Production config guards | **passed CI** — refuses insecure config at boot, incl. storage driver | `backend/test/config.test.js` |
+| Dependency audit | **passed CI** — `npm audit --audit-level=high` | backend job |
+| Flutter analyze + widget tests | **passed CI** | `Flutter (analyze + tests + dev APK)` |
+| Flutter installable artifact | **passed CI** — *dev-flavor APK, debug-signed* | artifact `app-dev-debug.apk` |
+| Signed release AAB | **code exists** — manual workflow, never produced | `release-android.yml` |
+| Docker image | **code exists** — never built in CI, never run | `backend/Dockerfile` |
+| Deploy pipeline | **code exists** — fail-closed, pinned secrets, migrate-before-traffic | `deploy-backend.yml` |
+| Live Staging | **pending owner resource** — no URL | — |
+| Production | **pending owner resource** — needs explicit authorisation | — |
+| Backup/restore drill | **NOT EXECUTED** | — |
+| Real-device test | **pending owner resource** | — |
+| iOS | **pending owner resource** — needs macOS | — |
+| Load / soak test | **NOT EXECUTED** — no numbers claimed | — |
+| Penetration test | **NOT EXECUTED** — an automated suite is not a pentest | — |
+
+## Phase verdicts
+
+| Phase | Verdict |
+|---|---|
+| 1 Audit & requirements | ✅ accepted |
+| 2 Architecture / DB / API | ✅ accepted |
+| 3 Design system | ✅ accepted |
+| 4 Backend | ✅ accepted (inside phase 3 scope) |
+| 5 Web platform | ✅ accepted |
+| 6 Flutter app | ✅ code complete — **device acceptance pending** |
+| 7 Admin dashboard | ✅ accepted |
+| 8 DB integration | ✅ accepted for code/local/CI — see `phase-8-acceptance-report.md`; cloud instance + restore drill **pending owner** |
+| 9 Testing & QA | 🔴 **Phase not accepted — security or isolation gap remains** — see `phase-9-acceptance-report.md` |
+| 10 Deployment | 🔶 pipeline complete, **no live deploy** — see `phase-10-deployment-readiness.md` |
+
+## Security findings from this run
+
+Ten defects were found and fixed, all in the trading cycle, all reachable by any
+active authenticated account:
+
+1. read any RFQ and every supplier's quote on it
+2. read any bid comparison
+3. quote on an RFQ never addressed to you
+4. read any order (items, history, shipments)
+5. change any order's status to `delivered`
+6. book a carrier onto any order
+7. advance/complete any shipment and write `delivery_proofs` rows
+8. list every shipment in the system
+9. as an addressed supplier, read **rival suppliers' prices**
+10. accept one quote twice, creating two orders (race)
+
+All are covered by `backend/test/isolation.test.js`, which asserts the **database
+side effect** as well as the HTTP status, and which builds its own companies per
+scenario rather than reusing demo accounts.
+
+**Scope of that claim:** these are the enumerated cases the suite tests. No
+penetration test, fuzzing, DAST, rate-limit test or third-party review was run.
+The correct reading is "these specific holes are closed", never "zero
+vulnerabilities".
+
+## Known-unfixed items, stated rather than hidden
+
+- `AuthRepository._persist()` does not persist a rotated refresh token.
+- Notification deep links only surface the payload; FCM/APNs delivery is not wired.
+- The Docker image has never been built by CI, so a Dockerfile defect would be
+  found during the first real deploy.
+- Branch protection / required reviewers on the `production` environment cannot be
+  verified from this sandbox; the owner must confirm them in the GitHub UI.
+
+## Owner actions required before any "ready" claim
+
+1. Provision two managed PostgreSQL instances (staging, production).
+2. Create GitHub Environments `staging` and `production`; enable required reviewers
+   on `production`.
+3. Fill every variable in `docs/10-secrets-and-environments.md` in the correct
+   environment — names only ever appear in the repo.
+4. Create the Secret Manager secrets and set a concrete `SECRET_VERSION`.
+5. Configure Workload Identity Federation and the deploy service account roles.
+6. Run **Deploy backend** manually with `environment=staging`.
+7. Complete step 5 of `docs/11-runbook.md` — the first real login against staging.
+8. Only then discuss production, under a separate authorisation.
