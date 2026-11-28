@@ -2,7 +2,7 @@
 
 **Last updated:** 2026-11-27
 **Branch of record:** `arena/0ea29feb-industrix-mobile-app-flutter`
-**Commit of record:** `6677dda` · **CI run:** `46120982678` (all three jobs green)
+**Commit of record:** `5d2d51b` · **CI run:** `46121667384` (all three jobs green)
 **Read this instead of trusting any other summary.** `docs/05-roadmap-and-phases.md`
 holds the phase table; this file holds the *truth* about each claim.
 
