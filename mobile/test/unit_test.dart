@@ -1,6 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:industrix/core/api/api_client.dart';
+import 'package:industrix/core/auth/auth_repository.dart';
 import 'package:industrix/core/l10n/app_strings.dart';
+import 'package:industrix/core/storage/token_store.dart';
 import 'package:industrix/core/util/formatting.dart';
 
 void main() {
@@ -63,6 +66,46 @@ void main() {
         expect(d.a, 1.0);
         expect(l, isNot(d));
       }
+    });
+  });
+
+  group('AuthSession.fromJson', () {
+    Map<String, dynamic> payload({String? refresh}) => {
+          'user': {
+            'id': 7,
+            'full_name': 'Tester',
+            'email': 't@x.local',
+            'account_type': 'supplier',
+            'account_state': 'active',
+            'roles': ['supplier'],
+          },
+          'accessToken': 'access-token',
+          if (refresh != null) 'refreshToken': refresh,
+        };
+
+    test('captures the rotating refresh token', () {
+      // Without this the client stored only the access token and every session
+      // died at the 15-minute expiry: the refresh call had nothing to send.
+      final s = AuthSession.fromJson(payload(refresh: 'refresh-token'));
+      expect(s.refreshToken, 'refresh-token');
+      expect(s.accessToken, 'access-token');
+      expect(s.roles, ['supplier']);
+    });
+
+    test('tolerates a response without a refresh token', () {
+      final s = AuthSession.fromJson(payload());
+      expect(s.refreshToken, isNull);
+    });
+  });
+
+  group('token store', () {
+    test('a rotated refresh token replaces the old one', () async {
+      final store = MemoryTokenStore();
+      await store.write(ApiClient.refreshKey, 'first');
+      await store.write(ApiClient.refreshKey, 'second');
+      expect(await store.read(ApiClient.refreshKey), 'second');
+      await store.delete(ApiClient.refreshKey);
+      expect(await store.read(ApiClient.refreshKey), isNull);
     });
   });
 }

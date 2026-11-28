@@ -28,12 +28,18 @@ const loginSchema = z.object({
   identifier: z.string().min(3),
   password: z.string().min(1),
 });
+// Roles a person may claim for themselves at sign-up. Administrative roles are
+// deliberately absent: previously `role` was any string, so anyone could register
+// as `super_admin` and read the audit log and user list. Privileged roles are
+// granted by an existing admin, never by self-service.
+const SELF_SERVICE_ROLES = ['buyer', 'factory', 'supplier', 'installer', 'logistics', 'technician', 'freelancer', 'trader', 'contractor'];
+
 const registerSchema = z.object({
   email: z.string().email().optional(),
   phone: z.string().min(8).optional(),
   password: z.string().min(8),
   full_name: z.string().min(2),
-  role: z.string().default('buyer'),
+  role: z.enum(SELF_SERVICE_ROLES).default('buyer'),
 }).refine((d) => d.email || d.phone, { message: 'Email or phone required' });
 
 const firebaseLoginSchema = z.object({

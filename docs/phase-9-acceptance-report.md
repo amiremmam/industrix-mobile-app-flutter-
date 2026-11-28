@@ -74,6 +74,30 @@ token:
 | 28 | the client could compare quotes but not accept one | no order could be created from the app at all |
 | 29 | the account type never reached the signed-in shell | a carrier was offered buyer-only actions |
 
+**Fifth pass — authentication and data exposure, from a fourth external audit:**
+
+| # | Defect | Impact |
+|---|---|---|
+| 30 | `POST /auth/register` accepted `role` as a free string | **anyone could self-register as `super_admin`**; reproduced: `201`, then `GET /admin/audit` and `GET /users` both `200` |
+| 31 | `GET /companies/:id` needed no authentication and listed member emails | anonymous read of every member's email; the list also exposed `tax_id`/`commercial_reg` |
+| 32 | uploads trusted `entity_kind`/`entity_id` from the request body | a file could be attached to another company's record |
+| 33 | `db/seed.js` had no `NODE_ENV` guard | demo rows could be written into any reachable database |
+| 34 | session rotation read then revoked | concurrent refreshes of one token could all succeed |
+| 35 | Flutter stored only the access token | no client could ever renew; every session died at 15 minutes |
+| 36 | demo credentials in the web hint and admin form | a published default login |
+
+The audit that produced this pass stated its fixes were "in a working copy only, no
+GitHub upload". No such branch or patch exists here: all seven findings were live
+on this branch (except the Flutter model, where the field was absent but the
+refresh path had a separate, working store write). Each was reproduced first —
+`super_admin` self-registration, anonymous company detail with member emails, and
+six concurrent refreshes all returning `200` — then fixed, then re-run.
+
+**One claim was checked and rejected:** the same audit says production web/admin
+sign-in is impossible under `AUTH_MODE=firebase`. That is **true and still open**
+(see 9.5), and it is *not* one of the seven above, because the honest fix is
+Firebase Web SDK integration, not a patch. Relaxing `AUTH_MODE` was rejected.
+
 Defect 24's fix introduced a regression of its own — the ordinary first-run path
 (reachable, no session, show sign-in) was deleted with the duplicated block, so a
 new user saw a spinner forever. **CI caught it; the sandbox could not**, because no
@@ -105,7 +129,7 @@ part of.
 
 ## 9.2 The isolation matrix
 
-`backend/test/isolation.test.js` — 28 tests. It builds **its own** users and
+`backend/test/isolation.test.js` — 33 tests. It builds **its own** users and
 companies for each scenario through the public API and completes real progressive
 onboarding (company → address → business data + uploaded document). It never
 reuses `factory@demo.local` or any other shared demo account, because shared
@@ -140,8 +164,14 @@ looks normal when both are seeded.
 | OTP attempts | a wrong code is 400, writes **zero** `delivery_proofs` rows and emits one audited `shipment.proof_failed`; success is idempotent (one proof row for two calls) |
 | OTP actor | carrier and supplier get 403 on `/proof`; only the receiving company may confirm |
 | Order actor matrix | buyer 403 on preparing/shipping; supplier 200 on both, 403 on declaring delivery; buyer 200 on delivered/completed |
+| **Self-registration** | `super_admin`, `staff`, `admin`, `moderator` all **400**, and **no user row** is created by any attempt; `supplier` still `201`, gets `roles:["supplier"]`, and is `403` on `/admin/audit` |
+| **Company detail** | anonymous **401**; a member sees the record and its member list; a foreign company sees neither `commercial_reg`, `tax_id`, nor `members` (asserted against the raw JSON), and the owner's email is absent |
+| **File linking** | linking an upload to another company is **400** *and leaves no `files` row*; an unsupported `entity_kind` is `400`; a company the user belongs to is `201` |
+| **Seed guard** | `NODE_ENV=production node db/seed.js` exits **1** and writes **no database file** |
+| **Refresh rotation** | six simultaneous refreshes with one token → **exactly one 200, five 401**; the original is dead afterwards |
 
-Result: **28/28 on SQLite and 28/28 on real PostgreSQL 19.**
+Result: **33/33 on SQLite and 33/33 on PGlite** (the CI PostgreSQL job runs the same
+file against a real server).
 
 Concurrency is asserted in two shapes, because they fail differently: eight
 simultaneous accepts of **one** quote (exactly one order), and two **different**
@@ -152,8 +182,9 @@ quotes accepted simultaneously (exactly one award, 201 + 409). Both run in the C
 
 | Check | Status | Evidence |
 |---|---|---|
-| Backend suite | **passed locally** | `cd backend && rm -rf data && npm run migrate && npm run seed && npm test` → **118 pass / 0 fail** |
-| Backend on real PostgreSQL | **passed locally** | `DATABASE_URL=… npm run test:pg` → 37/37 |
+| Backend suite | **passed locally** | `cd backend && rm -rf data && npm run migrate && npm run seed && npm test` → **123 pass / 0 fail** |
+| Backend on PostgreSQL | **passed locally** | `npm run test:pg` → **42/42** (PGlite; real PG is the CI job) |
+| Production-mode auth boundary | **passed locally** | a server booted with `NODE_ENV=production AUTH_MODE=firebase` answers `/auth/login` and `/auth/register` with `400` — see 9.5 |
 | Backend suite in CI | **passed CI** | `Backend (SQLite + PostgreSQL parity)` and `Backend on a real PostgreSQL 16 service` |
 | Dependency audit | **passed CI** | `npm audit --audit-level=high` |
 | Flutter analyze + tests | **passed CI** | `Flutter (analyze + tests + dev APK)` |
@@ -198,7 +229,17 @@ as "zero vulnerabilities":
      product decision, and is left open rather than guessed.
    - There is no `is_blind` visibility rule for the RFQ **author** on historical
      awards; the mask is applied at read time only.
-   - `AuthRepository._persist()` does not persist a rotated refresh token.
+   - **Web and admin cannot authenticate against production.** `AUTH_MODE=firebase`
+     is mandatory and the backend disables password endpoints in that mode, but
+     `web/app.js` and `admin/app.js` only call them. Verified against a real
+     production-mode server. The fix is Firebase Web SDK adoption with a public
+     (non-secret) web config — owner-scoped, not done here; relaxing `AUTH_MODE`
+     was explicitly rejected as it would reintroduce a second password store.
+   - `otp_hash` remains in the `SELECT *` shipment read and is not stripped.
+   - `filePath()` returns a local path, not an expiring signed URL.
+   - Tokens live in `localStorage` on web/admin; rate limiting is per-instance.
+     Both are **unproven, not disproven**, and are architecture changes.
+   - `industrix.db` is still tracked in Git; the owner must decide.
    - Notification deep links only surface the payload.
 
 > **Phase not accepted — security or isolation gap remains.**

@@ -1,7 +1,7 @@
 'use strict';
 const bcrypt = require('bcryptjs');
 const jwt = require('jsonwebtoken');
-const { get, run } = require('./db');
+const { get, run, transaction } = require('./db');
 const { unauthorized } = require('./errors');
 
 const { resolveJwtSecret } = require('./config');
@@ -32,13 +32,22 @@ function createSession(userId, req) {
 function rotateSession(rawToken, req) {
   const crypto = require('node:crypto');
   const hash = crypto.createHash('sha256').update(rawToken).digest('hex');
-  const s = get('SELECT * FROM sessions WHERE refresh_token_hash = ? AND revoked_at IS NULL', [hash]);
-  if (!s || new Date(s.expires_at) < new Date()) throw unauthorized('Invalid or expired session');
-  run('UPDATE sessions SET revoked_at = CURRENT_TIMESTAMP WHERE id = ?', [s.id]);
-  const user = get('SELECT id, email, full_name, status FROM users WHERE id = ?', [s.user_id]);
-  if (!user || user.status !== 'active') throw unauthorized('Account inactive');
-  const fresh = createSession(user.id, req);
-  return { user, refreshToken: fresh };
+  return transaction(() => {
+    const s = get('SELECT * FROM sessions WHERE refresh_token_hash = ? AND revoked_at IS NULL', [hash]);
+    if (!s || new Date(s.expires_at) < new Date()) throw unauthorized('Invalid or expired session');
+    // Claim the row atomically. The previous read-then-revoke left a window where
+    // two concurrent requests carrying the same refresh token both passed the
+    // check and both minted a new session: one token, two valid sessions. The
+    // conditional UPDATE makes rotation single-use; the loser changes 0 rows.
+    // PostgreSQL blocks the second writer on the row lock, SQLite serialises.
+    const claimed = run(
+      'UPDATE sessions SET revoked_at = CURRENT_TIMESTAMP WHERE id = ? AND revoked_at IS NULL', [s.id]);
+    if (claimed.changes !== 1) throw unauthorized('Invalid or expired session');
+    const user = get('SELECT id, email, full_name, status FROM users WHERE id = ?', [s.user_id]);
+    if (!user || user.status !== 'active') throw unauthorized('Account inactive');
+    const fresh = createSession(user.id, req);
+    return { user, refreshToken: fresh };
+  });
 }
 function revokeSession(rawToken) {
   const crypto = require('node:crypto');
