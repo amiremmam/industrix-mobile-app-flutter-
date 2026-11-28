@@ -62,12 +62,12 @@ jobs:
       - name: Analyze
         run: |
           set +e
-          flutter analyze --no-fatal-infos > analyze.txt 2>&1
+          flutter analyze > analyze.txt 2>&1
           code=$?
           grep -aE "error •|warning •|info •" analyze.txt | head -n 30
           { echo "### analyze (exit $code)"; echo '```'; grep -aE "error •|warning •|info •" analyze.txt | head -n 40; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
-          # Surface the first problem lines whatever their severity (dependency errors are `info`).
-          head -n 12 analyze.txt | while IFS= read -r line; do
+          # Surface the tail (summary/usage errors) as annotations.
+          tail -n 6 analyze.txt | while IFS= read -r line; do
             echo "::error title=analyze::$(printf '%s' "$line" | tr -d '\r' | cut -c1-900)"
           done
           exit $code
