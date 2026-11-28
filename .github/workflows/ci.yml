@@ -167,7 +167,8 @@ jobs:
       - name: Build dev APK (debug signing, local API)
         run: |
           set +e
-          flutter build apk --debug --flavor dev > build.log 2>&1
+          flutter build apk --debug --flavor dev \
+            --dart-define=API_BASE_URL=http://10.0.2.2:4000/api/v1 > build.log 2>&1
           code=$?
           set -e
           tail -n 60 build.log
@@ -185,6 +186,7 @@ jobs:
         run: |
           APK=build/app/outputs/flutter-apk/app-dev-debug.apk
           test -f "$APK" || { echo "::error::dev APK not found"; ls build/app/outputs/flutter-apk/; exit 1; }
+          echo "APK: $(du -h "$APK" | cut -f1)"
           if strings "$APK" | grep -q "api.industrix.app"; then
             echo "::error::the dev APK must not embed a production API host"
             exit 1
