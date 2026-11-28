@@ -1,13 +1,13 @@
 -- INDUSTRIX migration 002: taxonomy (6 schemes), dynamic attributes, catalog
 CREATE TABLE IF NOT EXISTS taxonomy_schemes (
-  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  id INTEGER PRIMARY KEY,
   key TEXT NOT NULL UNIQUE,
   name_ar TEXT NOT NULL,
   name_en TEXT NOT NULL,
   description TEXT
 );
 CREATE TABLE IF NOT EXISTS taxonomy_nodes (
-  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  id INTEGER PRIMARY KEY,
   scheme_id INTEGER NOT NULL REFERENCES taxonomy_schemes(id),
   parent_id INTEGER REFERENCES taxonomy_nodes(id),
   code TEXT NOT NULL,
@@ -29,7 +29,7 @@ CREATE TABLE IF NOT EXISTS taxonomy_node_brands (
   PRIMARY KEY (node_id, brand_id)
 );
 CREATE TABLE IF NOT EXISTS brands (
-  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  id INTEGER PRIMARY KEY,
   name TEXT NOT NULL UNIQUE,
   name_en TEXT,
   country TEXT,
@@ -37,7 +37,7 @@ CREATE TABLE IF NOT EXISTS brands (
   created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 CREATE TABLE IF NOT EXISTS units (
-  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  id INTEGER PRIMARY KEY,
   key TEXT NOT NULL UNIQUE,
   name_ar TEXT NOT NULL,
   name_en TEXT NOT NULL
@@ -48,7 +48,7 @@ CREATE TABLE IF NOT EXISTS currencies (
   name_en TEXT NOT NULL
 );
 CREATE TABLE IF NOT EXISTS attribute_definitions (
-  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  id INTEGER PRIMARY KEY,
   scheme_id INTEGER NOT NULL REFERENCES taxonomy_schemes(id),
   taxonomy_node_id INTEGER REFERENCES taxonomy_nodes(id),
   key TEXT NOT NULL,
@@ -62,7 +62,7 @@ CREATE TABLE IF NOT EXISTS attribute_definitions (
   UNIQUE(scheme_id, taxonomy_node_id, key)
 );
 CREATE TABLE IF NOT EXISTS attribute_options (
-  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  id INTEGER PRIMARY KEY,
   attribute_id INTEGER NOT NULL REFERENCES attribute_definitions(id) ON DELETE CASCADE,
   value TEXT NOT NULL,
   label_ar TEXT,
@@ -70,7 +70,7 @@ CREATE TABLE IF NOT EXISTS attribute_options (
   sort_order INTEGER NOT NULL DEFAULT 0
 );
 CREATE TABLE IF NOT EXISTS products (
-  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  id INTEGER PRIMARY KEY,
   sku TEXT NOT NULL UNIQUE,
   name_ar TEXT NOT NULL,
   name_en TEXT,
@@ -91,7 +91,7 @@ CREATE TABLE IF NOT EXISTS products (
   deleted_at TEXT
 );
 CREATE TABLE IF NOT EXISTS product_attribute_values (
-  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  id INTEGER PRIMARY KEY,
   product_id INTEGER NOT NULL REFERENCES products(id) ON DELETE CASCADE,
   attribute_id INTEGER NOT NULL REFERENCES attribute_definitions(id),
   text_value TEXT,

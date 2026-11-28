@@ -5,13 +5,14 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const { DatabaseSync } = require('node:sqlite');
-const { getDb, run, get, query, close } = require('../src/db');
+const { getDriver, run, get, query, close } = require('../src/db');
 const { hashPassword } = require('../src/auth');
 
 const LEGACY = path.join(__dirname, '..', '..', 'industrix.db');
-const db = getDb();
+getDriver(); // initialise the configured driver (sqlite or postgres)
 
-function upsert(sql, params) { db.prepare(sql + ' ON CONFLICT DO NOTHING').run(...params); }
+
+function upsert(sql, params) { return run(sql + ' ON CONFLICT DO NOTHING', params); }
 
 async function main() {
   // ── Roles & permissions ──────────────────────────────────────────────
@@ -104,16 +105,16 @@ async function main() {
     const idMap = new Map();
     for (const n of nodes) {
       const parent = n.parent_id ? (idMap.get(n.parent_id) || null) : null;
-      const r = db.prepare(`INSERT INTO taxonomy_nodes (scheme_id, parent_id, code, level, name_ar, name_en, sort_order)
-        VALUES (?,?,?,?,?,?,?) ON CONFLICT DO NOTHING`).run(productScheme.id, parent, n.code, n.level, n.label_ar, n.label_en || null, n.sort_order || 0);
+      const r = run(`INSERT INTO taxonomy_nodes (scheme_id, parent_id, code, level, name_ar, name_en, sort_order)
+        VALUES (?,?,?,?,?,?,?) ON CONFLICT DO NOTHING`, [productScheme.id, parent, n.code, n.level, n.label_ar, n.label_en || null, n.sort_order || 0]);
       const existing = get('SELECT id FROM taxonomy_nodes WHERE scheme_id=? AND code=?', [productScheme.id, n.code]);
       idMap.set(n.id, existing.id);
       if (r.changes) importedNodes++;
     }
     const brands = legacy.prepare('SELECT * FROM brands ORDER BY id').all();
     for (const b of brands) {
-      const r = db.prepare('INSERT INTO brands (name, name_en, country, website) VALUES (?,?,?,?) ON CONFLICT DO NOTHING')
-        .run(b.name, b.name_en || null, b.country || null, b.website || null);
+      const r = run('INSERT INTO brands (name, name_en, country, website) VALUES (?,?,?,?) ON CONFLICT DO NOTHING',
+        [b.name, b.name_en || null, b.country || null, b.website || null]);
       if (r.changes) importedBrands++;
     }
     // node-brand links
@@ -200,7 +201,12 @@ async function main() {
   for (const [key, ar, en] of [['app_name', 'INDUSTRIX', 'INDUSTRIX'], ['tagline', 'السوق الصناعي المتكامل', 'The Integrated Industrial Market'], ['search_placeholder', 'ابحث عن منتج أو خدمة أو شركة…', 'Search products, services, companies…']])
     upsert('INSERT INTO translations (namespace, key, ar, en) VALUES (?,?,?,?)', ['ui', key, ar, en]);
 
-  console.log('seed complete. Demo logins: admin@industrix.local / Admin123! (and factory/supplier/installer/logistics @demo.local)');
-  close();
+  if (require.main === module) {
+    console.log('seed complete. Demo logins: admin@industrix.local / Admin123! (and factory/supplier/installer/logistics @demo.local)');
+  }
+  return { importedNodes, importedBrands };
 }
-main().catch(e => { console.error(e); process.exit(1); });
+module.exports = { runSeed: main };
+if (require.main === module) {
+  main().then(() => close()).catch((e) => { console.error(e); process.exit(1); });
+}

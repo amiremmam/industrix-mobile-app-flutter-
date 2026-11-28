@@ -1,6 +1,6 @@
 -- INDUSTRIX migration 003: supply offers (independent) + services (independent)
 CREATE TABLE IF NOT EXISTS supply_offers (
-  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  id INTEGER PRIMARY KEY,
   company_id INTEGER NOT NULL REFERENCES companies(id),
   product_id INTEGER NOT NULL REFERENCES products(id),
   price NUMERIC(14,2) NOT NULL,
@@ -18,14 +18,14 @@ CREATE TABLE IF NOT EXISTS supply_offers (
   updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 CREATE TABLE IF NOT EXISTS price_tiers (
-  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  id INTEGER PRIMARY KEY,
   offer_id INTEGER NOT NULL REFERENCES supply_offers(id) ON DELETE CASCADE,
   min_qty INTEGER NOT NULL,
   price NUMERIC(14,2) NOT NULL,
   UNIQUE(offer_id, min_qty)
 );
 CREATE TABLE IF NOT EXISTS offer_add_ons (
-  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  id INTEGER PRIMARY KEY,
   offer_id INTEGER NOT NULL REFERENCES supply_offers(id) ON DELETE CASCADE,
   kind TEXT NOT NULL,
   price NUMERIC(14,2),
@@ -33,7 +33,7 @@ CREATE TABLE IF NOT EXISTS offer_add_ons (
   scope TEXT
 );
 CREATE TABLE IF NOT EXISTS services (
-  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  id INTEGER PRIMARY KEY,
   company_id INTEGER NOT NULL REFERENCES companies(id),
   taxonomy_node_id INTEGER REFERENCES taxonomy_nodes(id),
   title_ar TEXT NOT NULL,
