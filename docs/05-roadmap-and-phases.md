@@ -10,8 +10,8 @@
 | 6 — Flutter app | Clean Architecture, theme, l10n, API client, core screens | ✅ Complete: `flutter analyze` clean, 14 tests pass, **release APKs built, verified and published** by the `Flutter APK` workflow. iOS build pending macOS |
 | 7 — Admin dashboard | Stats, users, companies, taxonomy, products, RFQ/orders, audit | ✅ Done (`admin/`) |
 | 8 — DB integration | PG provisioning + prod migrations + seed | 🔶 Prep done: portable SQL (`CURRENT_TIMESTAMP`, `ON CONFLICT`), `docker-compose.yml` (PG16), `backend/db/PG-CUTOVER.md`; live PG cutover pending infra |
-| 9 — Testing & QA | API tests, contrast tests, Flutter widget tests, RTL/LTR checklists | ✅ 27 API/contrast tests + 14 Flutter unit/widget tests pass in CI; physical-device QA still pending |
-| 10 — Deployment & docs | Prod env, backups, monitoring, API/DB docs | 🔶 `Dockerfile` + CI (`.github/workflows/ci.yml`) + runbook done; prod infra pending |
+| 9 — Testing & QA | API, E2E, security-config, contrast, Flutter tests | ✅ **42 backend tests** (incl. live-server E2E + production config guards) and **22 Flutter tests**; physical-device QA pending |
+| 10 — Deployment & docs | Prod env, backups, monitoring, API/DB docs | 🔶 Docker/CI/runbook + fail-fast prod guards + release-signing path done; prod infra & secrets pending (`docs/07-security-hardening.md`) |
 
 ## Acceptance checklist (mapped to brief §14)
 
@@ -22,6 +22,8 @@
 - [x] Brand identity from logo; contrast AA-verified by test
 - [x] Users/companies/RBAC, 6-scheme taxonomy, dynamic attributes, supply vs services split
 - [x] RFQ → quotes → compare → orders → shipments (OTP proof), search, notifications, files, audit, reports
+- [x] Security baseline: fail-fast prod config, CORS allowlist, 0 npm audit vulns, tokens in keystore
+- [x] Release signing path implemented and verified in CI (secrets provisioning pending)
 - [ ] Production DB live + payments (optional module, off by default) — Phase 8/10
 
 ## How to run (dev)
