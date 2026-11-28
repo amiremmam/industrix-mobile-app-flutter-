@@ -98,6 +98,22 @@ sign-in is impossible under `AUTH_MODE=firebase`. That is **true and still open*
 (see 9.5), and it is *not* one of the seven above, because the honest fix is
 Firebase Web SDK integration, not a patch. Relaxing `AUTH_MODE` was rejected.
 
+**The same pass produced a CI-only defect, and it was mine.** The new file-linking
+test asserted `COUNT(*) FROM files WHERE original_name = 'att.pdf'` without scoping
+it to the rows it had just written. `ci.yml` runs `npm run test:pg` **twice in a
+row against one database** to prove order independence, so the second run matched
+the first run's row and the PostgreSQL job failed (run `46130956743`) while the
+one-shot local run passed. Reproduced deliberately: the committed version fails on
+its second run and passes again once that single row is deleted. Fixed by windowing
+every count on `MAX(files.id)` and deleting the rows the test creates, so the file
+can run any number of times against a shared database. Verified by re-running the
+PostgreSQL suite twice against one database (42/42 and 42/42) and again with three
+pre-existing `att.pdf` rows planted by an unrelated user (33/33).
+
+This is the second time CI found something the sandbox could not — the first was a
+Flutter regression. It is recorded rather than amended because "green locally"
+is exactly the claim that keeps turning out to be insufficient.
+
 Defect 24's fix introduced a regression of its own — the ordinary first-run path
 (reachable, no session, show sign-in) was deleted with the duplicated block, so a
 new user saw a spinner forever. **CI caught it; the sandbox could not**, because no
