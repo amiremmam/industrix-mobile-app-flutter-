@@ -178,62 +178,79 @@ jobs:
       - name: Restore drill — dump, restore into a new database, verify, serve
         run: |
           set -uo pipefail
-          export PGPASSWORD='ci-only-not-a-secret'
-          export PGHOST=127.0.0.1
-          SRC=industrix
-          DST=industrix_restored
           OUT=/tmp/drill.txt
           : > "$OUT"
           say() { echo "$@"; echo "$@" >> "$OUT"; }
           fail() {
             say "::error::$*"
             say "--- FAILED: $* ---"
-            { echo '### Restore drill — FAILED'; echo '```'; cat "$OUT"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
-            [ -f /tmp/industrix.dump ] && ls -l /tmp/industrix.dump >> "$OUT"
+            { echo '### Restore drill — FAILED'; echo '```'; tail -c 3000 "$OUT"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
             exit 1
           }
 
+          # The runner has no PostgreSQL client installed, so the client is run
+          # from THE SAME IMAGE as the server. `pg_dump` refuses to dump a newer
+          # server, and a version mismatch between client and server is exactly
+          # the kind of thing that only appears in CI. --network host lets the
+          # client reach the service container on 127.0.0.1.
+          PGIMG=postgres:16.4-alpine
+          pgsql() { # database, then sql on stdin
+            docker run --rm -i --network host -e PGPASSWORD=ci-only-not-a-secret "$PGIMG" \
+              psql -h 127.0.0.1 -U industrix -d "$1" -v ON_ERROR_STOP=1 "${@:2}"
+          }
+          SRC=industrix
+          DST=industrix_restored
+
+          say "--- 0. client and server versions ---"
+          docker run --rm --network host -e PGPASSWORD=ci-only-not-a-secret "$PGIMG" pg_dump --version 2>&1 | tee -a "$OUT"
+          pgsql postgres -At -c "SHOW server_version" 2>&1 | tee -a "$OUT" || fail "cannot reach PostgreSQL from the client image"
+
           say "--- 1. dump the migrated and seeded database (custom format) ---"
-          pg_dump --format=custom --no-owner --no-privileges --dbname "$SRC" --file=/tmp/industrix.dump \
-            || fail "pg_dump failed"
-          say "dump size: $(stat -c%s /tmp/industrix.dump) bytes"
+          docker run --rm --network host -e PGPASSWORD=ci-only-not-a-secret -v /tmp:/tmp "$PGIMG" \
+            pg_dump -h 127.0.0.1 -U industrix --format=custom --no-owner --no-privileges \
+            --dbname "$SRC" --file=/tmp/industrix.dump 2>&1 | tee -a "$OUT"
+          [ -s /tmp/industrix.dump ] || fail "pg_dump produced no file"
+          say "dump bytes: $(stat -c%s /tmp/industrix.dump)"
 
           say "--- 2. create an empty target database ---"
-          psql -U industrix -d postgres -v ON_ERROR_STOP=1 -c "CREATE DATABASE $DST" || fail "could not create $DST"
+          pgsql postgres -c "DROP DATABASE IF EXISTS $DST" 2>&1 | tee -a "$OUT"
+          pgsql postgres -c "CREATE DATABASE $DST" 2>&1 | tee -a "$OUT" || fail "could not create $DST"
 
           say "--- 3. restore it ---"
-          pg_restore --no-owner --no-privileges --dbname "$DST" --exit-on-error /tmp/industrix.dump \
-            || fail "pg_restore failed"
+          docker run --rm --network host -e PGPASSWORD=ci-only-not-a-secret -v /tmp:/tmp "$PGIMG" \
+            pg_restore -h 127.0.0.1 -U industrix --no-owner --no-privileges --dbname "$DST" \
+            --exit-on-error /tmp/industrix.dump 2>&1 | tee -a "$OUT"
+          [ "${PIPESTATUS[0]}" -eq 0 ] || fail "pg_restore failed"
           say "restore completed"
 
           say "--- 4. compare every table's row count, both ways ---"
-          psql -U industrix -d "$SRC" -At -c "SELECT table_name FROM information_schema.tables WHERE table_schema='public' AND table_type='BASE TABLE' ORDER BY 1" > /tmp/tables.txt \
+          pgsql "$SRC" -At -c "SELECT table_name FROM information_schema.tables WHERE table_schema='public' AND table_type='BASE TABLE' ORDER BY 1" > /tmp/tables.txt 2>/dev/null \
             || fail "could not list tables"
-          say "tables in source: $(wc -l < /tmp/tables.txt)"
-          MISMATCH=0
-          NONEMPTY=0
+          TOTAL=$(wc -l < /tmp/tables.txt)
+          say "tables in source: $TOTAL"
+          MISMATCH=0; NONEMPTY=0
           while read -r t; do
             [ -z "$t" ] && continue
-            A=$(psql -U industrix -d "$SRC" -At -c "SELECT COUNT(*) FROM \"$t\"")
-            B=$(psql -U industrix -d "$DST" -At -c "SELECT COUNT(*) FROM \"$t\"")
+            A=$(pgsql "$SRC" -At -c "SELECT COUNT(*) FROM \"$t\"" 2>/dev/null)
+            B=$(pgsql "$DST" -At -c "SELECT COUNT(*) FROM \"$t\"" 2>/dev/null)
             if [ "$A" != "$B" ]; then say "MISMATCH $t: source=$A restored=$B"; MISMATCH=$((MISMATCH+1)); fi
             if [ "${A:-0}" -gt 0 ]; then NONEMPTY=$((NONEMPTY+1)); say "  $t: $A -> $B"; fi
           done < /tmp/tables.txt
-          say "tables compared: $(wc -l < /tmp/tables.txt), non-empty: $NONEMPTY, mismatched: $MISMATCH"
+          say "tables compared: $TOTAL, non-empty: $NONEMPTY, mismatched: $MISMATCH"
           [ "$MISMATCH" -eq 0 ] || fail "$MISMATCH tables differ after restore"
           [ "$NONEMPTY" -ge 20 ] || fail "only $NONEMPTY tables had rows — the drill would be vacuous"
 
           say "--- 5. constraints and indexes survived ---"
-          C1=$(psql -U industrix -d "$SRC" -At -c "SELECT COUNT(*) FROM pg_constraint WHERE connamespace='public'::regnamespace")
-          C2=$(psql -U industrix -d "$DST" -At -c "SELECT COUNT(*) FROM pg_constraint WHERE connamespace='public'::regnamespace")
-          I1=$(psql -U industrix -d "$SRC" -At -c "SELECT COUNT(*) FROM pg_indexes WHERE schemaname='public'")
-          I2=$(psql -U industrix -d "$DST" -At -c "SELECT COUNT(*) FROM pg_indexes WHERE schemaname='public'")
+          C1=$(pgsql "$SRC" -At -c "SELECT COUNT(*) FROM pg_constraint WHERE connamespace='public'::regnamespace")
+          C2=$(pgsql "$DST" -At -c "SELECT COUNT(*) FROM pg_constraint WHERE connamespace='public'::regnamespace")
+          I1=$(pgsql "$SRC" -At -c "SELECT COUNT(*) FROM pg_indexes WHERE schemaname='public'")
+          I2=$(pgsql "$DST" -At -c "SELECT COUNT(*) FROM pg_indexes WHERE schemaname='public'")
           say "constraints: $C1 -> $C2 ; indexes: $I1 -> $I2"
           [ "$C1" = "$C2" ] || fail "constraints lost in the restore ($C1 -> $C2)"
           [ "$I1" = "$I2" ] || fail "indexes lost in the restore ($I1 -> $I2)"
 
           say "--- 6. no orphaned rows were produced ---"
-          V=$(psql -U industrix -d "$DST" -At -c "SELECT COUNT(*) FROM order_items oi LEFT JOIN orders o ON o.id = oi.order_id WHERE o.id IS NULL")
+          V=$(pgsql "$DST" -At -c "SELECT COUNT(*) FROM order_items oi LEFT JOIN orders o ON o.id = oi.order_id WHERE o.id IS NULL")
           say "order_items orphans: $V"
           [ "$V" -eq 0 ] || fail "the restore produced orphaned rows"
 
@@ -243,27 +260,24 @@ jobs:
           APP=$!
           READY=000
           for i in $(seq 1 60); do
-            READY=$(curl -sS -o /tmp/r.json -w '%{http_code}' http://127.0.0.1:4056/api/v1/ready 2>/dev/null || echo 000)
+            READY=$(curl -sS -o /dev/null -w '%{http_code}' http://127.0.0.1:4056/api/v1/ready 2>/dev/null || echo 000)
             [ "$READY" = "200" ] && break
             kill -0 $APP 2>/dev/null || break
             sleep 1
           done
           say "ready on restored db: $READY"
-          kill $APP 2>/dev/null || true
-          if [ "$READY" != "200" ]; then
-            tail -30 /tmp/restored.log >> "$OUT"
-            fail "the restored database is not usable by the app (ready=$READY)"
-          fi
           PROD=$(curl -sS "http://127.0.0.1:4056/api/v1/products?limit=1" 2>/dev/null || echo "")
+          kill $APP 2>/dev/null || true
+          if [ "$READY" != "200" ]; then tail -30 /tmp/restored.log >> "$OUT"; fail "restored database not usable (ready=$READY)"; fi
           case "$PROD" in
             *'"data":['*) say "products served from the restored database: OK" ;;
             *) say "products response: ${PROD:0:200}"; fail "no products came back from the restored database" ;;
           esac
 
           say "--- 8. cleanup: the previous revision keeps its own untouched database ---"
-          psql -U industrix -d postgres -v ON_ERROR_STOP=1 -c "DROP DATABASE $DST" >/dev/null || say "warning: could not drop $DST"
+          pgsql postgres -c "DROP DATABASE $DST" >/dev/null 2>&1 || say "warning: could not drop $DST"
           say "RESTORE DRILL PASSED"
-          { echo '### Restore drill — PASSED'; echo '```'; grep -E '^(tables|tables compared|constraints|order_items|ready|products|RESTORE)' "$OUT"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          { echo '### Restore drill — PASSED'; echo '```'; grep -E '^(tables|constraints|order_items|ready|products|RESTORE)' "$OUT"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Data survives a backend restart (live HTTP read-back)
         run: |
