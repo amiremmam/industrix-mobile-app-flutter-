@@ -4,6 +4,9 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 
+// Request logs are INFO by design; a CI-wide LOG_LEVEL=warn must not silently
+// turn this test into a no-op.
+process.env.LOG_LEVEL = 'info';
 const { redact, requestId } = require('../src/logging');
 
 test('logging: credentials and document data are redacted at any depth', () => {
