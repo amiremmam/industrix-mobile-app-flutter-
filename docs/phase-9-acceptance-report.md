@@ -245,12 +245,18 @@ as "zero vulnerabilities":
      product decision, and is left open rather than guessed.
    - There is no `is_blind` visibility rule for the RFQ **author** on historical
      awards; the mask is applied at read time only.
-   - **Web and admin cannot authenticate against production.** `AUTH_MODE=firebase`
-     is mandatory and the backend disables password endpoints in that mode, but
-     `web/app.js` and `admin/app.js` only call them. Verified against a real
-     production-mode server. The fix is Firebase Web SDK adoption with a public
-     (non-secret) web config — owner-scoped, not done here; relaxing `AUTH_MODE`
-     was explicitly rejected as it would reintroduce a second password store.
+   - **Web and admin production sign-in — code now exists, not yet proven.**
+     `AUTH_MODE=firebase` is mandatory and the backend disables password
+     endpoints in that mode (verified against a real production-mode server:
+     `400` on both). `web/firebase-auth.js` now signs in with the Firebase Web SDK
+     and exchanges the ID token at `/api/v1/auth/firebase` — the same path the
+     Flutter client uses — and both clients load that one shared file. With no
+     public web config present they show an explicit "not configured" message
+     rather than an unexplained `400`; the bridge refuses to invent a config, and
+     a test asserts no apiKey is hardcoded.
+     **Not proven:** that a real Firebase project accepts the sign-in. That needs
+     the owner's web config (`web/firebase-config.example.json` documents the
+     shape) and a browser. **pending owner resource.**
    - `otp_hash` remains in the `SELECT *` shipment read and is not stripped.
    - `filePath()` returns a local path, not an expiring signed URL.
    - Tokens live in `localStorage` on web/admin; rate limiting is per-instance.

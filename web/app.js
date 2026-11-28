@@ -6,8 +6,8 @@ const esc = (s) => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&
 const fmt = (n) => Number(n || 0).toLocaleString('en-EG');
 
 const I18N = {
-  ar: { home:'الرئيسية', catalog:'المنتجات', services:'الخدمات', companies:'الشركات', rfqs:'طلبات الأسعار', orders:'الطلبات', login:'دخول', logout:'خروج', search:'بحث', searchPh:'ابحث عن منتج أو خدمة أو شركة…', heroT:'السوق الصناعي المتكامل', heroP:'اربط مصنعك بالموردين ومقدمي الخدمات وشركات النقل — طلبات أسعار ومقارنة عروض وطلبات وشحن من مكان واحد.', products:'منتج', servicesN:'خدمة', companiesN:'شركة', brandsN:'علامة تجارية', governorates:'محافظة', view:'عرض', offers:'عروض', newRfq:'طلب عرض سعر جديد', newCompany:'شركة جديدة', create:'إنشاء', close:'إغلاق', email:'البريد الإلكتروني', password:'كلمة المرور', fullName:'الاسم الكامل', phone:'الهاتف', role:'الدور', register:'حساب جديد', haveAccount:'لدي حساب', noResults:'لا توجد نتائج', loading:'جارٍ التحميل…', compare:'مقارنة العروض', accept:'قبول العرض', status:'الحالة', total:'الإجمالي', net:'الصافي', vat:'الضريبة', shipping:'الشحن', servicesC:'خدمات', grand:'الإجمالي الكلي', title:'العنوان', description:'الوصف', qty:'الكمية', unitPrice:'سعر الوحدة', addOn:'إضافة', kind:'النوع', amount:'المبلغ', supplier:'المورد', buyer:'المشتري', notifications:'الإشعارات', markRead:'تعليم كمقروء', company:'الشركة', type:'النوع', address:'العنوان', neededBy:'الاحتياج بحلول', items:'الأصناف', recipients:'المستلمون (معرفات الشركات مفصولة بفاصلة)', submitQuote:'إرسال عرض', orderDetail:'تفاصيل الطلب', rfqDetail:'تفاصيل طلب السعر', back:'رجوع', page:'صفحة', of:'من', prev:'السابق', next:'التالي', needLogin:'سجّل الدخول أولاً', created:'تم الإنشاء بنجاح', error:'حدث خطأ', required:'مطلوب', stock:'المخزون', demoHint:'' },
-  en: { home:'Home', catalog:'Products', services:'Services', companies:'Companies', rfqs:'RFQs', orders:'Orders', login:'Login', logout:'Logout', search:'Search', searchPh:'Search products, services, companies…', heroT:'The Integrated Industrial Market', heroP:'Connect your factory with suppliers, service providers and carriers — RFQs, quote comparison, orders and shipping in one place.', products:'Products', servicesN:'Services', companiesN:'Companies', brandsN:'Brands', governorates:'Governorates', view:'View', offers:'offers', newRfq:'New RFQ', newCompany:'New company', create:'Create', close:'Close', email:'Email', password:'Password', fullName:'Full name', phone:'Phone', role:'Role', register:'Register', haveAccount:'I have an account', noResults:'No results', loading:'Loading…', compare:'Compare quotes', accept:'Accept quote', status:'Status', total:'Total', net:'Net', vat:'VAT', shipping:'Shipping', servicesC:'Services', grand:'Grand total', title:'Title', description:'Description', qty:'Qty', unitPrice:'Unit price', addOn:'Add-on', kind:'Kind', amount:'Amount', supplier:'Supplier', buyer:'Buyer', notifications:'Notifications', markRead:'Mark read', company:'Company', type:'Type', address:'Address', neededBy:'Needed by', items:'Items', recipients:'Recipients (comma-separated company IDs)', submitQuote:'Submit quote', orderDetail:'Order detail', rfqDetail:'RFQ detail', back:'Back', page:'Page', of:'of', prev:'Prev', next:'Next', needLogin:'Please log in first', created:'Created successfully', error:'Something went wrong', required:'Required', stock:'Stock', demoHint:'' },
+  ar: { home:'الرئيسية', catalog:'المنتجات', services:'الخدمات', companies:'الشركات', rfqs:'طلبات الأسعار', orders:'الطلبات', login:'دخول', logout:'خروج', search:'بحث', searchPh:'ابحث عن منتج أو خدمة أو شركة…', heroT:'السوق الصناعي المتكامل', heroP:'اربط مصنعك بالموردين ومقدمي الخدمات وشركات النقل — طلبات أسعار ومقارنة عروض وطلبات وشحن من مكان واحد.', products:'منتج', servicesN:'خدمة', companiesN:'شركة', brandsN:'علامة تجارية', governorates:'محافظة', view:'عرض', offers:'عروض', newRfq:'طلب عرض سعر جديد', newCompany:'شركة جديدة', create:'إنشاء', close:'إغلاق', email:'البريد الإلكتروني', password:'كلمة المرور', fullName:'الاسم الكامل', phone:'الهاتف', role:'الدور', register:'حساب جديد', haveAccount:'لدي حساب', noResults:'لا توجد نتائج', loading:'جارٍ التحميل…', compare:'مقارنة العروض', accept:'قبول العرض', status:'الحالة', total:'الإجمالي', net:'الصافي', vat:'الضريبة', shipping:'الشحن', servicesC:'خدمات', grand:'الإجمالي الكلي', title:'العنوان', description:'الوصف', qty:'الكمية', unitPrice:'سعر الوحدة', addOn:'إضافة', kind:'النوع', amount:'المبلغ', supplier:'المورد', buyer:'المشتري', notifications:'الإشعارات', markRead:'تعليم كمقروء', company:'الشركة', type:'النوع', address:'العنوان', neededBy:'الاحتياج بحلول', items:'الأصناف', recipients:'المستلمون (معرفات الشركات مفصولة بفاصلة)', submitQuote:'إرسال عرض', orderDetail:'تفاصيل الطلب', rfqDetail:'تفاصيل طلب السعر', back:'رجوع', page:'صفحة', of:'من', prev:'السابق', next:'التالي', needLogin:'سجّل الدخول أولاً', created:'تم الإنشاء بنجاح', error:'حدث خطأ', required:'مطلوب', stock:'المخزون', demoHint:'', firebaseNeeded:'تسجيل الدخول على هذا النشر يتم عبر Firebase — لم يُضبط إعداد Firebase للويب بعد.', firebaseUnavailable:'تعذّر تحميل Firebase. تحقّق من الاتصال ثم أعد المحاولة.' },
+  en: { home:'Home', catalog:'Products', services:'Services', companies:'Companies', rfqs:'RFQs', orders:'Orders', login:'Login', logout:'Logout', search:'Search', searchPh:'Search products, services, companies…', heroT:'The Integrated Industrial Market', heroP:'Connect your factory with suppliers, service providers and carriers — RFQs, quote comparison, orders and shipping in one place.', products:'Products', servicesN:'Services', companiesN:'Companies', brandsN:'Brands', governorates:'Governorates', view:'View', offers:'offers', newRfq:'New RFQ', newCompany:'New company', create:'Create', close:'Close', email:'Email', password:'Password', fullName:'Full name', phone:'Phone', role:'Role', register:'Register', haveAccount:'I have an account', noResults:'No results', loading:'Loading…', compare:'Compare quotes', accept:'Accept quote', status:'Status', total:'Total', net:'Net', vat:'VAT', shipping:'Shipping', servicesC:'Services', grand:'Grand total', title:'Title', description:'Description', qty:'Qty', unitPrice:'Unit price', addOn:'Add-on', kind:'Kind', amount:'Amount', supplier:'Supplier', buyer:'Buyer', notifications:'Notifications', markRead:'Mark read', company:'Company', type:'Type', address:'Address', neededBy:'Needed by', items:'Items', recipients:'Recipients (comma-separated company IDs)', submitQuote:'Submit quote', orderDetail:'Order detail', rfqDetail:'RFQ detail', back:'Back', page:'Page', of:'of', prev:'Prev', next:'Next', needLogin:'Please log in first', created:'Created successfully', error:'Something went wrong', required:'Required', stock:'Stock', demoHint:'', firebaseNeeded:'Sign-in on this deployment uses Firebase — the Firebase web configuration has not been provided yet.', firebaseUnavailable:'Could not load Firebase. Check your connection and retry.' },
 };
 const state = {
   lang: localStorage.getItem('ix_lang') || 'ar',
@@ -261,11 +261,35 @@ function openAuth() {
       e.preventDefault();
       const f = new FormData(e.target);
       try {
-        const path = mode === 'login' ? '/auth/login' : '/auth/register';
-        const body = mode === 'login'
-          ? { identifier: f.get('identifier'), password: f.get('password') }
-          : { email: f.get('identifier'), password: f.get('password'), full_name: f.get('full_name'), role: f.get('role') };
-        const d = await api('POST', path, body);
+        // Production runs AUTH_MODE=firebase, where /auth/login and /auth/register
+        // are disabled (HTTP 400). Prefer the Firebase path whenever a web config
+        // exists; fall back to the password endpoints only in a non-production
+        // deployment, and say so plainly when neither is available.
+        const fb = window.IndustrixFirebase;
+        let d;
+        if (fb && await fb.isConfigured()) {
+          d = mode === 'login'
+            ? await fb.signIn(f.get('identifier'), f.get('password'))
+            : await fb.register(f.get('identifier'), f.get('password'), { accountType: f.get('role') });
+        } else if (fb) {
+          // No config: try the password path, but translate the backend's
+          // "disabled" answer into a message a user can act on.
+          try {
+            const path = mode === 'login' ? '/auth/login' : '/auth/register';
+            const body = mode === 'login'
+              ? { identifier: f.get('identifier'), password: f.get('password') }
+              : { email: f.get('identifier'), password: f.get('password'), full_name: f.get('full_name'), role: f.get('role') };
+            d = await api('POST', path, body);
+          } catch (inner) {
+            throw /disabled|Firebase/i.test(inner.message) ? new Error(t('firebaseNeeded')) : inner;
+          }
+        } else {
+          const path = mode === 'login' ? '/auth/login' : '/auth/register';
+          const body = mode === 'login'
+            ? { identifier: f.get('identifier'), password: f.get('password') }
+            : { email: f.get('identifier'), password: f.get('password'), full_name: f.get('full_name'), role: f.get('role') };
+          d = await api('POST', path, body);
+        }
         state.token = d.accessToken; state.refresh = d.refreshToken; state.user = d.user;
         localStorage.setItem('ix_token', state.token); localStorage.setItem('ix_refresh', state.refresh); localStorage.setItem('ix_user', JSON.stringify(d.user));
         closeModal(); updateAuthBtn(); toast(t('created')); render();

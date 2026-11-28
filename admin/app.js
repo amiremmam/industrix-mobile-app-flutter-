@@ -179,7 +179,23 @@ $('#loginForm').addEventListener('submit', async (e) => {
   e.preventDefault();
   const f = new FormData(e.target);
   try {
-    const d = await api('POST', '/auth/login', { identifier: f.get('identifier'), password: f.get('password') });
+    // Production runs AUTH_MODE=firebase, where /auth/login is disabled (HTTP
+    // 400), so the admin panel had no way in. Prefer Firebase when a public web
+    // config exists; otherwise fall back and translate the refusal into a message
+    // an operator can act on.
+    let d;
+    const fb = window.IndustrixFirebase;
+    if (fb && await fb.isConfigured()) {
+      d = await fb.signIn(f.get('identifier'), f.get('password'));
+    } else {
+      try {
+        d = await api('POST', '/auth/login', { identifier: f.get('identifier'), password: f.get('password') });
+      } catch (inner) {
+        throw /disabled|Firebase/i.test(inner.message)
+          ? new Error('تسجيل الدخول هنا يعمل عبر Firebase — لم يُضبط إعداد Firebase للويب بعد.')
+          : inner;
+      }
+    }
     if (!(d.user.roles || []).includes('super_admin')) { toast('صلاحية غير كافية — يلزم دور super_admin', true); return; }
     state.token = d.accessToken; state.refresh = d.refreshToken; state.user = d.user;
     localStorage.setItem('ix_admin_token', state.token); localStorage.setItem('ix_admin_refresh', state.refresh); localStorage.setItem('ix_admin_user', JSON.stringify(d.user));

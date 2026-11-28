@@ -1,0 +1,14 @@
+{
+  "_comment": [
+    "Copy to web/firebase-config.json (served at /firebase-config.json) or set",
+    "window.__FIREBASE_CONFIG__ in an inline script. These values are PUBLIC by",
+    "design: they identify the Firebase project and grant no access. They are NOT",
+    "service-account credentials and must never be replaced with one.",
+    "Leave this file absent rather than filling in guessed values: the clients",
+    "detect the absence and tell the user Firebase sign-in is not configured."
+  ],
+  "apiKey": "<from Firebase console > Project settings > Your apps > Web app>",
+  "authDomain": "<project-id>.firebaseapp.com",
+  "projectId": "<firebase-project-id — must match the backend FIREBASE_PROJECT_ID>",
+  "appId": "<web app id>"
+}
