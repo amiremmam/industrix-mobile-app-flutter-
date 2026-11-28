@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../../core/api/api_client.dart';
-import '../../core/api/repositories.dart';
 import '../../core/l10n/app_strings.dart';
 import '../settings/server_settings_sheet.dart';
 
