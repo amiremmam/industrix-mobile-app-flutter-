@@ -53,10 +53,15 @@ test('pg: driver selected PostgreSQL, not SQLite', () => {
   assert.equal(db.dialect(), 'postgres');
 });
 
-test('pg: health check reports a live database', async () => {
-  const r = await call('GET', '/health');
-  assert.equal(r.status, 200);
-  assert.equal(r.json.data.db, 'ok');
+test('pg: health and readiness pass against a live database', async () => {
+  const health = await call('GET', '/health');
+  assert.equal(health.status, 200);
+  assert.equal(health.json.data.status, 'ok');
+
+  const ready = await call('GET', '/ready');
+  assert.equal(ready.status, 200, JSON.stringify(ready.json));
+  assert.equal(ready.json.data.db, 'ok');
+  assert.ok(ready.json.data.migrations >= 6, `expected >=6 applied migrations, got ${ready.json.data.migrations}`);
 });
 
 test('pg: seeded relational data is intact', async () => {

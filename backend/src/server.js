@@ -1,29 +1,58 @@
 'use strict';
-const { assertProductionConfig } = require('./config');
+const { assertProductionConfig, resolveApiUrl, NODE_ENV } = require('./config');
+const { logger } = require('./logging');
 
 // Validate configuration BEFORE touching the database or opening a port:
-// a production deploy with a weak/missing secret or wildcard CORS must not start.
+// a production deploy with a weak/missing secret, wildcard CORS, SQLite instead
+// of managed PostgreSQL or a localhost API URL must not start.
+let config;
 try {
-  assertProductionConfig();
+  config = assertProductionConfig();
 } catch (err) {
+  logger.error('boot.refused', { error: err.message, code: err.code });
   console.error(`[industrix] ${err.message}`);
   process.exit(1);
 }
 
 const app = require('./app');
-const { getDriver } = require('./db');
+const { getDriver, close, dialect } = require('./db');
+
 const port = Number(process.env.PORT || 4000);
 getDriver(); // open the configured database (migrations run separately: `npm run migrate`)
+
 const server = app.listen(port, '0.0.0.0', () => {
-  console.log(`INDUSTRIX API listening on http://0.0.0.0:${port}/api/v1`);
-  console.log(`Web: http://0.0.0.0:${port}/  Admin: http://0.0.0.0:${port}/admin`);
+  logger.info('server.listening', {
+    port,
+    env: NODE_ENV,
+    dialect: dialect(),
+    apiPublicUrl: resolveApiUrl(),
+  });
 });
 
-// Graceful shutdown so containers/orchestrators don't drop in-flight requests.
+server.on('error', (err) => {
+  logger.error('server.error', { error: err.message, code: err.code });
+  process.exit(1);
+});
+
+// Graceful shutdown so Cloud Run does not drop in-flight requests.
+let shuttingDown = false;
 for (const sig of ['SIGTERM', 'SIGINT']) {
   process.on(sig, () => {
-    console.log(`[industrix] ${sig} received, closing`);
-    server.close(() => process.exit(0));
-    setTimeout(() => process.exit(0), 5000).unref();
+    if (shuttingDown) return;
+    shuttingDown = true;
+    logger.info('server.shutdown', { signal: sig });
+    server.close(() => {
+      try { close(); } catch { /* already closed */ }
+      process.exit(0);
+    });
+    setTimeout(() => process.exit(0), 9000).unref();
   });
 }
+
+process.on('unhandledRejection', (reason) => {
+  logger.error('process.unhandledRejection', { error: reason instanceof Error ? reason.message : String(reason) });
+});
+process.on('uncaughtException', (err) => {
+  logger.error('process.uncaughtException', { error: err.message, stack: err.stack });
+  process.exit(1);
+});

@@ -8,6 +8,7 @@ const { audit } = require('../audit');
 const { searchProducts, searchServices } = require('../search');
 
 const router = express.Router();
+const { requireFeature } = require('../accounts');
 
 // Geo
 router.get('/geo/governorates', (req, res) => {
@@ -89,7 +90,7 @@ const productSchema = z.object({
   origin_country: z.string().optional(), condition: z.enum(['new', 'used', 'refurbished']).default('new'),
   status: z.enum(['draft', 'active', 'inactive']).default('draft'), keywords: z.string().optional(),
 });
-router.post('/products', authRequired, requirePermission('products.manage'), validate(productSchema), (req, res, next) => {
+router.post('/products', authRequired, requireFeature('publish_product'), requirePermission('products.manage'), validate(productSchema), (req, res, next) => {
   try {
     const d = req.validated;
     const { id } = run(`INSERT INTO products (sku, name_ar, name_en, description_ar, description_en, taxonomy_node_id, brand_id, manufacturer, model, unit_id, origin_country, condition, status, keywords, created_by)
