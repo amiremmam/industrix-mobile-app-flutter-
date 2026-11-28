@@ -173,7 +173,9 @@ jobs:
           tail -n 60 build.log
           # Annotations are the only output we can read back; emit the tail of the
           # log verbatim so a failure is diagnosable without the raw log.
-          tail -n 22 build.log | cut -c1-900 | while IFS= read -r line; do
+          # The Gradle "What went wrong" block carries the real cause; emit it in
+          # full (annotations are the only output readable back from a run).
+          awk '/What went wrong/{flag=1} flag' build.log | head -n 22 | cut -c1-900 | nl -ba | while IFS= read -r line; do
             echo "::error title=buildlog::$(printf '%s' "$line" | tr -d '\r')"
           done
           { echo '### flutter build apk'; echo '```'; tail -n 40 build.log; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
