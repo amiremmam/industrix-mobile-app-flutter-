@@ -5,26 +5,61 @@ const { get, run, query } = require('../db');
 const { authRequired, requirePermission } = require('../auth');
 const { notFound } = require('../errors');
 const { audit } = require('../audit');
-const { upload, storeFile, filePath, getFileOr404 } = require('../files');
+const { upload, storeFile, filePath, getFileOr404, signedUrlFor, readAuthorised, storageStatus } = require('../files');
 
 const router = express.Router();
 
 // Files (validated upload; storage abstraction in files.js)
-router.post('/files', authRequired, upload.single('file'), (req, res, next) => {
+// Upload: validated by content, stored in a private bucket. Returns metadata plus
+// a short-lived access URL (never a permanent public link).
+router.post('/files', authRequired, upload.single('file'), async (req, res, next) => {
   try {
     if (!req.file) return res.status(400).json({ error: { code: 'NO_FILE', message: 'file field required' } });
-    const row = storeFile(req.file, req.user.id, req.body.kind || 'attachment');
-    const { entity_kind, entity_id } = req.body;
-    if (entity_kind && entity_id) run('INSERT INTO file_links (file_id, entity_kind, entity_id) VALUES (?,?,?)', [row.id, entity_kind, Number(entity_id)]);
-    res.status(201).json({ data: { id: row.id, original_name: row.original_name, mime_type: row.mime_type, size_bytes: row.size_bytes } });
+    const purpose = ['document', 'avatar'].includes(req.body.purpose) ? req.body.purpose : 'document';
+    const row = await storeFile(req.file, req.user.id, {
+      kind: req.body.kind || 'attachment',
+      purpose,
+      entity: req.body.entity_kind && req.body.entity_id
+        ? { kind: req.body.entity_kind, id: Number(req.body.entity_id) } : null,
+    });
+    const signed = await signedUrlFor(req.user, row);
+    res.status(201).json({
+      data: {
+        id: row.id, original_name: row.original_name, mime_type: row.mime_type,
+        size_bytes: row.size_bytes, url: signed.url, expiresIn: signed.expiresIn,
+      },
+    });
   } catch (e) { next(e); }
 });
-router.get('/files/:id', authRequired, (req, res, next) => {
+
+// Metadata + a fresh signed URL. Authorisation is per file, not merely "logged in".
+router.get('/files/:id', authRequired, async (req, res, next) => {
   try {
     const row = getFileOr404(req.params.id);
-    res.download(filePath(row), row.original_name);
+    const signed = await signedUrlFor(req.user, row);
+    res.json({
+      data: {
+        id: row.id, original_name: row.original_name, mime_type: row.mime_type,
+        size_bytes: row.size_bytes, url: signed.url, expiresIn: signed.expiresIn,
+      },
+    });
   } catch (e) { next(e); }
 });
+
+// Local development only: stream the bytes after the same authorisation check.
+// In production the client follows the signed bucket URL instead.
+router.get('/files/:id/content', authRequired, async (req, res, next) => {
+  try {
+    const row = getFileOr404(req.params.id);
+    const buffer = await readAuthorised(req.user, row);
+    res.setHeader('Content-Type', row.mime_type || 'application/octet-stream');
+    res.setHeader('Content-Disposition', `attachment; filename="${encodeURIComponent(row.original_name || 'file')}"`);
+    res.setHeader('Cache-Control', 'private, no-store');
+    res.send(buffer);
+  } catch (e) { next(e); }
+});
+
+router.get('/storage/status', authRequired, (req, res) => res.json({ data: storageStatus() }));
 
 // Admin: users
 router.get('/users', authRequired, requirePermission('users.manage'), (req, res) => {
