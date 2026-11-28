@@ -118,6 +118,12 @@ jobs:
           set -e
           { echo '### APK verification'; echo '```'; cat badging.txt | head -n 12; echo; cat certs.txt | head -n 6; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
 
+          # Machine-readable evidence: attached to the release and emitted as check notices.
+          grep -aE "^package:|^sdkVersion|^targetSdkVersion|^application-label:|^launchable-activity" badging.txt > apk-verify.txt || true
+          grep -aE "Signer #1 certificate DN|Verified using|Number of signers" certs.txt >> apk-verify.txt || true
+          sha256sum "$APK" >> apk-verify.txt
+          head -n 8 apk-verify.txt | while IFS= read -r line; do echo "::notice title=apk::${line}"; done
+
   release:
     name: Publish APK release
     needs: build
