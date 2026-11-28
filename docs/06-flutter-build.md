@@ -36,7 +36,7 @@ Every push to this branch builds and publishes a pre-release tagged `apk-<sha7>`
 Find the newest under **Releases** (tags are `apk-<7-char-sha>`); each run also exposes
 `industrix-apk` + `industrix-apk-verify` artifacts.
 
-- Example: <https://github.com/amiremmam/industrix-mobile-app-flutter-/releases/tag/apk-7b697a6>
+- Example: <https://github.com/amiremmam/industrix-mobile-app-flutter-/releases/tag/apk-479a03b>
   → `industrix-arm64-v8a.apk` (18.9 MB), `industrix-armeabi-v7a.apk` (16.6 MB),
   `industrix-x86_64.apk` (20.2 MB), `SHA256SUMS.txt`
 - Alternative: **Actions** → *Flutter APK* → latest green run → *Artifacts* → `industrix-apk`.
