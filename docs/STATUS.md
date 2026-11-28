@@ -2,11 +2,33 @@
 
 **Last updated:** 2026-11-28 (seventh pass: repository published, CI restored, three fresh-clone defects fixed)
 **Branch of record:** `arena/0ea29feb-industrix-mobile-app-flutter`
-**Commit of record (verified):** `73526c9` · **CI run:** `46150626387` — **all four jobs green**
-(Backend SQLite+PG parity, Backend on a real PostgreSQL 16 service incl. the
-restore drill, Docker build/boot/fail-closed, Flutter analyze+tests+dev APK).
-**Repository visibility:** public since 2026-11-28, so Actions minutes are free
-and CI runs on every push again.
+**Commit of record (verified locally):** `e7b93d7` on the branch, `662d440` on `main`
+**History was rewritten on 2026-11-28** to purge `industrix.db` from every commit
+(`git-filter-repo`). **All commits before this line have different hashes**; the
+CI runs named later in this file refer to the old ids and must be re-run.
+**Repository visibility:** public since 2026-11-28 (free Actions minutes).
+
+**What the purge achieved, verified against the server:**
+
+| Ref | Contains the file |
+|---|---|
+| `refs/heads/main` | **0 commits** |
+| `refs/heads/arena/0ea29feb-…` | **0 commits** |
+| the three `apk-*` tags | **0 commits** (force-pushed to the rewritten objects) |
+| `refs/pull/1/head` | **112 commits** — still reachable (see below) |
+
+**One leak remains and cannot be closed from this session.** GitHub keeps
+`refs/pull/1/head` pinned to the pre-rewrite commit, refuses to let anyone delete
+a hidden pull ref (`deny updating a hidden ref`), and PR #1 is already closed.
+Fetching that ref still yields the original 270,336-byte database by blob hash.
+Closing the gap requires the owner either to **delete PR #1** (removes only the
+discussion; GitHub may retain the ref) or to **delete and re-create the
+repository**. Neither is something this session can or should do unilaterally.
+
+**Risk assessment of the leaked file:** it holds four fabricated companies
+(sequential placeholder registry numbers, `0100000000x` phones, `@demo.com`
+addresses), seven demo products and six accounts with identical unsalted SHA-256
+hashes. No real customer data, no credentials to any system.
 
 **Read this instead of trusting any other summary.** `docs/05-roadmap-and-phases.md`
 holds the phase table; this file holds the *truth* about each claim.
