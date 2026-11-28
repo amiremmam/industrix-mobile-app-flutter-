@@ -163,6 +163,7 @@ class _IndustrixAppState extends State<IndustrixApp> {
         onThemeChanged: _setTheme,
         onLocaleChanged: _setLocale,
         onSignOut: _signOut,
+        accountType: _session?.accountType,
       );
     } else {
       home = StartupGate(

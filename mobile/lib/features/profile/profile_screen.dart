@@ -31,7 +31,8 @@ class _ProfileScreenState extends State<ProfileScreen> {
     _load();
   }
 
-  Future<void> _load() async {
+  Future<void> _load({bool retry = false}) async {
+    if (retry) setState(() { _error = null; });
     final prefs = await SharedPreferences.getInstance();
     final stored = prefs.getString('ix_theme') ?? 'system';
     setState(() {
@@ -80,6 +81,12 @@ class _ProfileScreenState extends State<ProfileScreen> {
               leading: const Icon(Icons.error_outline),
               title: Text(AppStrings.get('offline', locale)),
               subtitle: Text(_error!, maxLines: 2, overflow: TextOverflow.ellipsis),
+              // The card used to be a dead end. Every other screen offers retry;
+              // this one now does too, and clears the stale error while trying.
+              trailing: TextButton(
+                onPressed: () => _load(retry: true),
+                child: Text(AppStrings.get('retry', locale)),
+              ),
             ),
           ),
         const SizedBox(height: 12),

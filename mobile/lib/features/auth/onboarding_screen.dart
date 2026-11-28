@@ -31,6 +31,9 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
   final _phone = TextEditingController();
   final _commercialReg = TextEditingController();
   final _taxId = TextEditingController();
+  // Seeded from the account type chosen at sign-up. It used to be hardcoded to
+  // 'supplier', so a factory that signed up and continued onboarding was saved
+  // as a supplier if it did not notice the dropdown.
   String _companyType = 'supplier';
   bool _busy = false;
   String? _error;
@@ -39,9 +42,32 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
   bool get _isArabic => Localizations.localeOf(context).languageCode == 'ar';
   String _t(String ar, String en) => _isArabic ? ar : en;
 
+  /// Sign-up account types -> the values this form offers.
+  String _typeFromAccount(String accountType) => switch (accountType) {
+        'factory' => 'factory',
+        'maintenance' => 'maintenance',
+        'shipping' => 'shipping',
+        'buyer' => 'buyer',
+        _ => 'supplier',
+      };
+
+  /// The backend stores a mapped `type` (see POST /onboarding/company:
+  /// maintenance -> installer, technician -> freelancer, shipping -> logistics).
+  /// Reading it back without reversing that map would show "supplier" for a
+  /// logistics company and then overwrite it on save.
+  String? _typeFromCompany(String? stored) => switch (stored) {
+        'factory' => 'factory',
+        'supplier' => 'supplier',
+        'installer' || 'maintenance' => 'maintenance',
+        'logistics' || 'freight' || 'shipping' => 'shipping',
+        'buyer' || 'trader' || 'distributor' || 'importer' => 'buyer',
+        _ => null,
+      };
+
   @override
   void initState() {
     super.initState();
+    _companyType = _typeFromAccount(widget.session.accountType);
     _load();
   }
 
@@ -59,7 +85,19 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
     setState(() { _busy = true; _error = null; });
     try {
       final data = await widget.api.get('/onboarding') as Map<String, dynamic>;
-      if (mounted) setState(() => _status = data);
+      if (!mounted) return;
+      setState(() {
+        _status = data;
+        // Hydrate the form from what is already stored. Previously the fields were
+        // always empty, so a user returning to onboarding could not see -- and
+        // could silently overwrite -- the data they had already saved.
+        final company = (data['company'] as Map?)?.cast<String, dynamic>();
+        if (company != null) {
+          if (_companyName.text.isEmpty) _companyName.text = (company['name_ar'] ?? '').toString();
+          final storedType = _typeFromCompany(company['type']?.toString());
+          if (storedType != null) _companyType = storedType;
+        }
+      });
     } on ApiException catch (e) {
       if (mounted) setState(() => _error = e.message);
     } catch (_) {
@@ -168,6 +206,9 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
                   DropdownMenuItem(value: 'supplier', child: Text('مورد')),
                   DropdownMenuItem(value: 'maintenance', child: Text('صيانة وتركيب')),
                   DropdownMenuItem(value: 'shipping', child: Text('شحن ونقل')),
+                  // A buyer is a legitimate self-declared type; omitting it forced
+                  // every company to pick a supplier-ish label.
+                  DropdownMenuItem(value: 'buyer', child: Text('مشترٍ / تاجر')),
                 ],
                 onChanged: _busy ? null : (v) => setState(() => _companyType = v ?? 'supplier'),
               ),
