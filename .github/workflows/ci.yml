@@ -93,9 +93,18 @@ jobs:
 
       # google-services.json is a secret, injected per flavor. Without it the app
       # still builds and reports "Firebase not configured" at runtime.
+      # NOTE: secrets cannot be referenced in `if:` expressions, so the check
+      # happens inside the script instead.
       - name: Inject Firebase config
-        if: ${{ secrets.FIREBASE_GOOGLE_SERVICES_JSON != '' }}
-        run: echo '${{ secrets.FIREBASE_GOOGLE_SERVICES_JSON }}' > android/app/google-services.json
+        env:
+          FIREBASE_JSON: ${{ secrets.FIREBASE_GOOGLE_SERVICES_JSON }}
+        run: |
+          if [ -n "$FIREBASE_JSON" ]; then
+            printf '%s' "$FIREBASE_JSON" > android/app/google-services.json
+            echo "google-services.json written for this build."
+          else
+            echo "::notice title=firebase::FIREBASE_GOOGLE_SERVICES_JSON is not set; building without Firebase (sign-in will report that it is unconfigured)."
+          fi
 
       - run: flutter pub get
 
