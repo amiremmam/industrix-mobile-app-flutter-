@@ -7,7 +7,8 @@
 That verdict is deliberate and literal. Phase 9 is the security phase, and this
 run **found twenty-three real defects** in the trading cycle — ten in the first
 pass, seven more after an external audit of `f54a3bb` challenged the first report,
-and six more from a second external audit aimed at shipping and delivery. All are fixed and covered by permanent tests, which
+six more from a second external audit aimed at shipping and delivery, and six more
+from a third audit of the Flutter client. All are fixed and covered by permanent tests, which
 is why the phase is close — but a phase that is still missing the per-environment
 and device evidence listed at the bottom cannot be called accepted. The phrase
 above is the required wording, and it stays until those items are closed.
@@ -61,6 +62,23 @@ token:
 | 21 | a failed OTP inserted `delivery_proofs(verified=0)` then threw | every wrong guess left a durable row that looked like evidence, unaudited |
 | 22 | any party, including the carrier, could present the OTP | the recipient's proof of receipt was not the recipient's |
 | 23 | order steps were not attributed to a role | a buyer could not prepare/ship, and a supplier could not run its own fulfilment (a regression introduced while fixing an earlier finding) |
+
+**Fourth pass — the Flutter client, from a third external audit:**
+
+| # | Defect | Impact |
+|---|---|---|
+| 24 | the startup gate probed the API **before** restoring the session | a user with a valid session who lost connectivity was sent to the sign-in form instead of the app |
+| 25 | "Check again" on the server-probe sheet only set a flag | the spinner ran forever and no request was ever made |
+| 26 | the profile error card had no retry | `/me` failing was a dead end, unlike every other screen |
+| 27 | onboarding hardcoded the company type to `supplier` | a factory that signed up and pressed continue was filed as a supplier; stored types were also not read back (`installer`/`logistics` were never reversed) |
+| 28 | the client could compare quotes but not accept one | no order could be created from the app at all |
+| 29 | the account type never reached the signed-in shell | a carrier was offered buyer-only actions |
+
+Defect 24's fix introduced a regression of its own — the ordinary first-run path
+(reachable, no session, show sign-in) was deleted with the duplicated block, so a
+new user saw a spinner forever. **CI caught it; the sandbox could not**, because no
+Flutter SDK is installed there. It is recorded here rather than quietly amended
+because it is the honest answer to "how much does CI actually cover?".
 
 A further defect was a race, not a permission hole: accepting the same quote twice
 created **two orders**. It is now a conditional `UPDATE … WHERE status =
@@ -169,9 +187,12 @@ as "zero vulnerabilities":
    - Accepting a **foreign** quote answers `403` (from the company check) where the
      rest of the object layer answers `404`. The write is blocked and no order is
      created, but the status code is inconsistent with the no-probing rule.
-   - The Flutter order sheet now lists shipments and can confirm a delivery, but
-     there is still no screen for booking a carrier or driving shipment events;
-     those exist in the API and repository only.
+   - The Flutter order sheet now lists shipments, can confirm a delivery, and the
+     RFQ sheet can accept a quote. There is still no screen for **booking** a
+     carrier or driving shipment events (picked_up → in_transit → …); those exist
+     in the API and repository only.
+   - No payment step exists in the client, and none exists in the API either. That
+     is an unbuilt feature, not a gap in the client.
    - Shipment events have no per-role attribution: a carrier, buyer or supplier may
      publish any legal event. Restricting *who* may publish *which* event needs a
      product decision, and is left open rather than guessed.
