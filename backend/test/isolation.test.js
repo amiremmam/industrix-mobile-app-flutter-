@@ -233,7 +233,20 @@ test('confidentiality: a supplier never sees a rival bid on the same RFQ', async
   const cmpA = await call('GET', `/rfqs/${rfq.id}/compare`, null, supplierA.token);
   assert.equal(cmpA.status, 200);
   assert.deepEqual(cmpA.json.data.quotes.map((q) => q.id), [bidA.id], 'compare is also filtered');
-  assert.ok(!JSON.stringify(cmpA.json).includes('800'), 'the rival price 800 never appears in the payload');
+  // Assert on the FIELDS, not on a substring of the serialised JSON.
+  // The previous form — !JSON.stringify(payload).includes('800') — was an
+  // order-dependent flake: any id, timestamp or random upload path containing the
+  // digits "800" satisfied it. Measured at ~1.7% per run over three hex ids, which
+  // is exactly how run 46141318165 failed while three local attempts passed.
+  for (const q of cmpA.json.data.quotes) {
+    assert.notEqual(q.id, bidB.id, "the rival's quote is not in the payload");
+    assert.notEqual(Number(q.total), 800, "the rival's price is not in the payload");
+    for (const line of q.lines || []) {
+      assert.notEqual(Number(line.unit_price), 800, "the rival's unit price is not in the payload");
+    }
+  }
+  assert.ok(!JSON.stringify(cmpA.json.data.quotes).includes('"supplier_company_id":' + rivalSupplier.companyId),
+    "the rival's company id is absent from the quotes");
 
   // The buyer sees both, and supplier names.
   const asBuyer = await call('GET', `/rfqs/${rfq.id}/compare`, null, buyerA.token);
