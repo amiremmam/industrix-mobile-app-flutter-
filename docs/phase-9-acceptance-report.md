@@ -114,6 +114,26 @@ This is the second time CI found something the sandbox could not — the first w
 Flutter regression. It is recorded rather than amended because "green locally"
 is exactly the claim that keeps turning out to be insufficient.
 
+**Seventh pass — three defects introduced by the work in this report, found only
+because CI came back:**
+
+| # | Defect | How it surfaced |
+|---|---|---|
+| 37 | `nextStatus` was `static` on the private State class, so `ShipmentActionsSheet.nextStatus` did not exist | three `undefined_method` errors in the app and its test |
+| 38 | the carrier directory called `TradingRepository.companies()`, which does not exist (`CatalogRepository` owns it) | `undefined_method` in analyze |
+| 39 | untracking `industrix.db` removed 654 taxonomy nodes and 271 brands from every fresh clone | `expected >=15 taxonomy nodes, got 0` |
+
+Defect 39 is the instructive one. Removing a tracked database is correct for a
+public repository, and the file itself contained only fabricated demo data — but
+the **seed imported the catalogue from it**, so the "safe" cleanup quietly
+emptied the product taxonomy for anyone cloning. The fix keeps both properties:
+`db/legacy-fixture.db` is committed (three tables, 112 KB, no users, no password
+hashes, no company contacts) and the full local file is preferred when present.
+
+It is the clearest illustration in this report of why a green local suite is not
+enough: every one of these three was compiled and reasoned about here, and all
+three needed a real analyzer and a real PostgreSQL job to appear.
+
 Defect 24's fix introduced a regression of its own — the ordinary first-run path
 (reachable, no session, show sign-in) was deleted with the duplicated block, so a
 new user saw a spinner forever. **CI caught it; the sandbox could not**, because no
