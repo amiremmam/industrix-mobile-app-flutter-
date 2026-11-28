@@ -73,8 +73,7 @@ android {
     kotlinOptions { jvmTarget = "21" }
 
     buildFeatures {
-        buildConfig = true
-        // resValue per flavor (app label) needs this in AGP 9.
+        // resValue per flavor (application label) needs this in AGP 9.
         resValues = true
     }
 
@@ -152,40 +151,25 @@ android {
     }
 }
 
-// Inject the API base URL for the selected flavor into Dart
-// (`String.fromEnvironment('API_BASE_URL')`). A production build with an empty
-// value fails fast here instead of shipping an app that cannot reach a server.
-// The variant API describes EVERY variant, so validating here would fail a
-// `--flavor dev` build merely because the production flavor exists. The guard is
-// therefore applied only when a production task was actually requested.
+// ── API base URL ──────────────────────────────────────────────────────────────
+// The URL reaches Dart through `--dart-define=API_BASE_URL=...`, which CI sets per
+// environment (see .github/workflows/*). Keeping a single mechanism avoids two
+// sources of truth and the AGP BuildConfigField collision with the constant
+// Flutter generates for the same define.
+//
+// `apiBaseUrl()` below is the build-time guard: a production build must be given
+// a real host, and an unconfigured production variant refuses to build.
 def buildingProduction = gradle.startParameter.taskNames.any {
     it.toLowerCase().contains("production")
 }
-
-androidComponents {
-    onVariants(selector().all()) { variant ->
-        def flavor = variant.flavorName
-        def url = apiBaseUrl(flavor)
-        if (flavor == "production") {
-            def invalid = (url == null || url.trim().isEmpty() ||
-                    url.contains("localhost") || url.contains("10.0.2.2") || url.contains("example"))
-            if (invalid && buildingProduction) {
-                throw new GradleException(
-                    "A production build needs INDUSTRIX_API_BASE_URL_PRODUCTION set to a real host " +
-                    "(e.g. https://api.industrix.app/api/v1); got: '${url}'.")
-            }
-            if (invalid) {
-                // Not building production now: keep the field empty so an accidental
-                // production build cannot silently talk to a placeholder host.
-                url = ""
-            }
-        }
-        // The value must be a Java string literal, so it needs its own quotes.
-        // Distinct field name: BuildConfigField requires an explicit value for the
-        // *application* variant, and `BuildConfig.API_BASE_URL` would collide with
-        // the same-named constant Flutter generates for `--dart-define`.
-        variant.buildConfigFields.put("IX_API_BASE_URL",
-                new com.android.build.api.variant.BuildConfigField("String", "IX_API_BASE_URL", '"' + url + '"'))
+if (buildingProduction) {
+    def productionUrl = apiBaseUrl("production")
+    if (productionUrl == null || productionUrl.trim().isEmpty() ||
+            productionUrl.contains("localhost") || productionUrl.contains("10.0.2.2") ||
+            productionUrl.contains("example")) {
+        throw new GradleException(
+            "A production build needs INDUSTRIX_API_BASE_URL_PRODUCTION set to a real host " +
+            "(e.g. https://api.industrix.app/api/v1); got: '${productionUrl}'.")
     }
 }
 
