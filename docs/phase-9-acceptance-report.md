@@ -5,11 +5,16 @@
 **Verdict:** **Phase not accepted — security or isolation gap remains.**
 
 That verdict is deliberate and literal. Phase 9 is the security phase, and this
-run **found seven real object-level authorisation holes** in the trading cycle.
-They are fixed and covered by a permanent test, which is why the phase is close —
-but a phase that is still missing the per-environment and device evidence listed
-at the bottom cannot be called accepted. The phrase above is the required
-wording, and it stays until those items are closed.
+run **found seventeen real defects** in the trading cycle — ten in the first pass,
+then seven more on a second pass after an external read-only audit (`f54a3bb`)
+challenged the first report. All are fixed and covered by permanent tests, which
+is why the phase is close — but a phase that is still missing the per-environment
+and device evidence listed at the bottom cannot be called accepted. The phrase
+above is the required wording, and it stays until those items are closed.
+
+The second pass matters as a lesson: the first pass built every fixture as a user
+that *owns a company*, so it could never see what a user with no membership was
+shown. A test suite is only as strong as the shapes of account it creates.
 
 Status labels: **code exists** / **passed locally** / **passed CI** / **tested on
 live Staging** / **tested on real production device** / **pending owner resource**.
@@ -32,6 +37,19 @@ token:
 | 7 | `POST /shipments/:id/events`, `/proof` | advance or complete anyone's delivery, writing `delivery_proofs` rows | yes |
 | 8 | `GET /shipments` | list every shipment in the system | yes |
 | 9 | `GET /rfqs/:id`, `GET /rfqs/:id/compare` | as an **addressed supplier**, read every rival supplier's price and quote lines on the same RFQ | yes |
+
+**Second pass — found by an external audit of `f54a3bb`, all reproduced:**
+
+| # | Defect | Impact |
+|---|---|---|
+| 10 | `GET /rfqs` and `GET /orders` filtered only `if (!isAdmin && mine.length)` | a user with **no company membership** received the entire table — reproduced: 6 RFQs, 4 orders |
+| 11 | accepting two **different** quotes on one RFQ | two orders, one RFQ awarded twice (201/201) |
+| 12 | `PATCH /rfqs/:id/status` accepted any enum value | an awarded RFQ could be reopened; `awarded` could be set without an order |
+| 13 | `PATCH /orders/:id/status` accepted any enum value | `confirmed` → `completed`, skipping shipment and delivery |
+| 14 | blind RFQ hid `supplier_ar` but not `supplier_company_id`/`created_by` | the bidder was re-identifiable from the payload |
+| 15 | recipients array returned to a recipient | a supplier learned which competitors were invited |
+| 16 | membership, not role, was the only requirement | any member could accept a quote or change an order — spending the company's money |
+| 17 | `rfq_item_id` not validated against the RFQ | a quote line could link to another request's item |
 
 A further defect was a race, not a permission hole: accepting the same quote twice
 created **two orders**. It is now a conditional `UPDATE … WHERE status =
@@ -58,7 +76,7 @@ part of.
 
 ## 9.2 The isolation matrix
 
-`backend/test/isolation.test.js` — 13 tests. It builds **its own** users and
+`backend/test/isolation.test.js` — 22 tests. It builds **its own** users and
 companies for each scenario through the public API and completes real progressive
 onboarding (company → address → business data + uploaded document). It never
 reuses `factory@demo.local` or any other shared demo account, because shared
@@ -80,15 +98,27 @@ looks normal when both are seeded.
 | Anonymous / suspended | all trading lists 401 anonymously; a suspended account's existing token is rejected |
 | Bid confidentiality | a supplier sees only its own quote and the bid *count*, never a rival's price (the rival's price is asserted absent from the raw payload); a blind RFQ (`is_blind`) hides supplier identity from the buyer until the award |
 | Files | a file uploaded by one company is not readable by another (neither metadata nor bytes) |
+| No membership | a registered account that never created a company sees 0 RFQs, 0 orders, 0 shipments *while the tables are demonstrably non-empty* |
+| Single award | two different quotes on one RFQ: second accept 409, exactly one order, loser marked `rejected` |
+| Intra-company role | a non-owner member can read but gets 403 on accept and on order-status change; no order is created |
+| State machine | `confirmed → completed` 409; `closed → open` 409; `awarded` via PATCH 409; the legal path `confirmed → preparing → shipped → delivered → completed` still works and is recorded in history in order |
+| Blind identity | on a blind RFQ the buyer sees the price but `supplier_ar`, `supplier_company_id` and `created_by` are all null, and the company id/name are absent from the raw JSON |
+| Recipients | the buyer sees both invitees, a recipient sees `[]` |
+| Item linkage | a quote line pointing at another RFQ's item is 400 and writes nothing; a genuine item is accepted |
 
-Result: **13/13 on SQLite and 13/13 on real PostgreSQL 19.**
+Result: **22/22 on SQLite and 22/22 on real PostgreSQL 19.**
+
+Concurrency is asserted in two shapes, because they fail differently: eight
+simultaneous accepts of **one** quote (exactly one order), and two **different**
+quotes accepted simultaneously (exactly one award, 201 + 409). Both run in the CI
+`postgres` job and were reproduced locally against PostgreSQL 19.
 
 ## 9.3 Test, audit and analysis status
 
 | Check | Status | Evidence |
 |---|---|---|
-| Backend suite | **passed locally** | `cd backend && rm -rf data && npm run migrate && npm run seed && npm test` → **103 pass / 0 fail** |
-| Backend on real PostgreSQL | **passed locally** | `DATABASE_URL=… npm run test:pg` → 22/22 |
+| Backend suite | **passed locally** | `cd backend && rm -rf data && npm run migrate && npm run seed && npm test` → **112 pass / 0 fail** |
+| Backend on real PostgreSQL | **passed locally** | `DATABASE_URL=… npm run test:pg` → 31/31 |
 | Backend suite in CI | **passed CI** | `Backend (SQLite + PostgreSQL parity)` and `Backend on a real PostgreSQL 16 service` |
 | Dependency audit | **passed CI** | `npm audit --audit-level=high` |
 | Flutter analyze + tests | **passed CI** | `Flutter (analyze + tests + dev APK)` |
@@ -119,6 +149,11 @@ as "zero vulnerabilities":
 3. **iOS build** — pending owner resource.
 4. **A scope agreement for an actual penetration test** — owner decision.
 5. Known-unfixed, carried over, and listed rather than hidden:
+   - Accepting a **foreign** quote answers `403` (from the company check) where the
+     rest of the object layer answers `404`. The write is blocked and no order is
+     created, but the status code is inconsistent with the no-probing rule.
+   - There is no `is_blind` visibility rule for the RFQ **author** on historical
+     awards; the mask is applied at read time only.
    - `AuthRepository._persist()` does not persist a rotated refresh token.
    - Notification deep links only surface the payload.
 

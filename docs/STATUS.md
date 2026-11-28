@@ -42,7 +42,7 @@ resources this work does not have. Nothing below records them as done.
 
 | Area | Status | Where the evidence is |
 |---|---|---|
-| Backend API (`/api/v1`) | **passed CI** — 103 tests on SQLite | `Backend (SQLite + PostgreSQL parity)` |
+| Backend API (`/api/v1`) | **passed CI** — 112 tests on SQLite | `Backend (SQLite + PostgreSQL parity)` |
 | PostgreSQL portability | **passed CI** — 22 tests on a real PG 16.4 server | `Backend on a real PostgreSQL 16 service` |
 | Migrations | **passed CI** — apply to empty DB, then `0 applied, 6 skipped` | same job, step 7 |
 | Seed | **passed CI** — re-runnable, imports 0 nodes on second run | same job, step 8 |
@@ -81,8 +81,12 @@ resources this work does not have. Nothing below records them as done.
 
 ## Security findings from this run
 
-Ten defects were found and fixed, all in the trading cycle, all reachable by any
-active authenticated account:
+**Seventeen defects** were found and fixed in the trading cycle — ten in the first
+pass, then seven more after an external read-only audit of `f54a3bb` was applied
+and every claim in it was reproduced. All were reachable by an ordinary
+authenticated account.
+
+**First pass:**
 
 1. read any RFQ and every supplier's quote on it
 2. read any bid comparison
@@ -95,9 +99,27 @@ active authenticated account:
 9. as an addressed supplier, read **rival suppliers' prices**
 10. accept one quote twice, creating two orders (race)
 
-All are covered by `backend/test/isolation.test.js`, which asserts the **database
-side effect** as well as the HTTP status, and which builds its own companies per
-scenario rather than reusing demo accounts.
+**Second pass** (audit-driven, each reproduced before fixing):
+
+11. a user with **no company membership** received every RFQ and every order
+    (the list filter was skipped when the membership list was empty)
+12. one RFQ could be awarded twice by accepting two *different* quotes
+13. `PATCH /rfqs/:id/status` accepted any value: an awarded RFQ could be reopened,
+    and `awarded` could be set with no order behind it
+14. `PATCH /orders/:id/status` accepted any value: `confirmed` → `completed`
+15. a blind RFQ hid the supplier's name but leaked `supplier_company_id` and
+    `created_by`
+16. a recipient saw the full list of invited competitors
+17. membership alone was enough: any member could accept a quote or move an order
+18. a quote line could reference another RFQ's item
+
+Items 11–18 are covered by `backend/test/isolation.test.js` (22 cases), which
+asserts the **database side effect** as well as the HTTP status, and which builds
+its own companies per scenario rather than reusing demo accounts.
+
+**Why the first pass missed them:** every fixture created a user that *owns a
+company*. A suite can only find what its account shapes can reach. That is now
+stated in the report rather than quietly fixed.
 
 **Scope of that claim:** these are the enumerated cases the suite tests. No
 penetration test, fuzzing, DAST, rate-limit test or third-party review was run.
@@ -106,6 +128,8 @@ vulnerabilities".
 
 ## Known-unfixed items, stated rather than hidden
 
+- Accepting a **foreign** quote returns `403` where the object layer returns `404`.
+  The write is blocked and no order exists, but the status is inconsistent.
 - `AuthRepository._persist()` does not persist a rotated refresh token.
 - Notification deep links only surface the payload; FCM/APNs delivery is not wired.
 - The Docker image has never been built by CI, so a Dockerfile defect would be

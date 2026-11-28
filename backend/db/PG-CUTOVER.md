@@ -50,7 +50,7 @@ portable SQL instead.
 | Re-running migrations is a no-op | same | `0 applied, 6 skipped` |
 | Seed is re-runnable | same | second run imports `0` taxonomy nodes |
 | `test/postgres.parity.test.js` (9 tests) | real PostgreSQL | 9/9 pass |
-| `test/isolation.test.js` (13 tests) | real PostgreSQL **and** SQLite | 13/13 pass on both |
+| `test/isolation.test.js` (22 tests) | real PostgreSQL **and** SQLite | 22/22 pass on both |
 | Data survives a backend restart | real PostgreSQL, HTTP read-back | row count identical |
 | 8 concurrent accepts of one quote | real PostgreSQL | exactly 1 order, 7 × `409` |
 | Refresh-token reuse after rotation | real PostgreSQL | `401` |
