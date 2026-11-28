@@ -99,10 +99,15 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: industrix-apk
-          path: |
-            mobile/artifacts/*
-            mobile/apk-verify.txt
+          path: mobile/artifacts/*
           retention-days: 30
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: industrix-apk-verify
+          path: mobile/apk-verify.txt
+          retention-days: 30
+          if-no-files-found: warn
 
       - name: Verify APK (package id, version, signing, SDK levels)
         run: |
