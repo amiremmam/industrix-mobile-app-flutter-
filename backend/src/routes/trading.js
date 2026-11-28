@@ -4,7 +4,7 @@ const crypto = require('node:crypto');
 const { z, validate, pagination, paged } = require('../validation');
 const { get, run, query, transaction } = require('../db');
 const { authRequired, requirePermission } = require('../auth');
-const { notFound, badRequest, forbidden } = require('../errors');
+const { notFound, badRequest, forbidden, conflict } = require('../errors');
 const { audit, notify } = require('../audit');
 
 const router = express.Router();
@@ -18,6 +18,48 @@ function myCompanyIds(userId) {
 function assertCompanyAccess(req, companyId) {
   if (req.roles.includes('super_admin')) return;
   if (!myCompanyIds(req.user.id).includes(Number(companyId))) throw forbidden('No access to this company');
+}
+
+// ── Object-level authorisation (BOLA/IDOR) ─────────────────────────────────
+// A 403 would confirm that the object exists; for objects the caller is not a
+// party to we answer 404 so identifiers cannot be probed. The decision is made
+// *before* any row detail is returned, and every check below is per-object.
+function isParticipant(req, ...companyIds) {
+  if (req.roles.includes('super_admin')) return true;
+  const mine = myCompanyIds(req.user.id);
+  return companyIds.filter((id) => id != null).some((id) => mine.includes(Number(id)));
+}
+function assertParticipant(req, ...companyIds) {
+  if (!isParticipant(req, ...companyIds)) throw notFound('Resource');
+}
+// An RFQ is visible to the buying company and to the companies it was addressed
+// to. `rfq_recipients` is empty on a broadcast RFQ, which stays buyer-only here.
+function rfqVisibleTo(req, rfq) {
+  if (isParticipant(req, rfq.buyer_company_id)) return true;
+  const mine = myCompanyIds(req.user.id);
+  if (!mine.length) return false;
+  return query(
+    `SELECT 1 FROM rfq_recipients WHERE rfq_id = ? AND company_id IN (${mine.map(() => '?').join(',')})`,
+    [rfq.id, ...mine]).length > 0;
+}
+function assertRfqVisible(req, rfq) {
+  if (!rfqVisibleTo(req, rfq)) throw notFound('RFQ');
+}
+function participantCompanyIds(order) {
+  const ids = [order.buyer_company_id, order.supplier_company_id];
+  for (const s of query('SELECT carrier_company_id FROM shipments WHERE order_id = ?', [order.id])) {
+    if (s.carrier_company_id != null) ids.push(s.carrier_company_id);
+  }
+  return ids;
+}
+function assertOrderParty(req, order) {
+  assertParticipant(req, ...participantCompanyIds(order));
+}
+function assertShipmentParty(req, shipment) {
+  const order = shipment.order_id ? get('SELECT * FROM orders WHERE id = ?', [shipment.order_id]) : null;
+  const ids = [shipment.carrier_company_id];
+  if (order) ids.push(order.buyer_company_id, order.supplier_company_id);
+  assertParticipant(req, ...ids);
 }
 
 // ── Companies ──────────────────────────────────────────────────────────────
@@ -117,6 +159,7 @@ router.get('/rfqs/:id', authRequired, (req, res, next) => {
   try {
     const r = get('SELECT * FROM rfqs WHERE id = ? AND deleted_at IS NULL', [req.params.id]);
     if (!r) throw notFound('RFQ');
+    assertRfqVisible(req, r);
     const items = query('SELECT * FROM rfq_items WHERE rfq_id = ?', [r.id]);
     const recipients = query('SELECT * FROM rfq_recipients WHERE rfq_id = ?', [r.id]);
     const supplierName = (cid) => (get('SELECT name_ar FROM companies WHERE id = ?', [cid]) || {}).name_ar;
@@ -149,9 +192,16 @@ const quoteSchema = z.object({
 });
 router.post('/rfqs/:id/quotes', authRequired, requireFeature('submit_quote'), validate(quoteSchema), (req, res, next) => {
   try {
-    const rfq = get('SELECT * FROM rfqs WHERE id = ?', [req.params.id]);
+    const rfq = get('SELECT * FROM rfqs WHERE id = ? AND deleted_at IS NULL', [req.params.id]);
     if (!rfq) throw notFound('RFQ');
+    // The quoting company must itself be addressed by the RFQ, and the RFQ must
+    // still be open: otherwise anyone could quote on anyone's request.
     assertCompanyAccess(req, req.validated.supplier_company_id);
+    assertRfqVisible(req, rfq);
+    const addressed = query('SELECT 1 FROM rfq_recipients WHERE rfq_id = ? AND company_id = ?',
+      [rfq.id, req.validated.supplier_company_id]).length > 0;
+    if (!addressed && !req.roles.includes('super_admin')) throw notFound('RFQ');
+    if (!['open', 'quoted'].includes(rfq.status)) throw conflict('RFQ is not open for quotes');
     const d = req.validated;
     const id = transaction(() => {
       const { id: qid } = run('INSERT INTO quotes (rfq_id, supplier_company_id, created_by, validity_days, status) VALUES (?,?,?,?,?)',
@@ -184,6 +234,7 @@ router.get('/rfqs/:id/compare', authRequired, (req, res, next) => {
   try {
     const rfq = get('SELECT * FROM rfqs WHERE id = ?', [req.params.id]);
     if (!rfq) throw notFound('RFQ');
+    assertRfqVisible(req, rfq);
     const quotes = query('SELECT q.*, c.name_ar AS supplier_ar FROM quotes q JOIN companies c ON c.id=q.supplier_company_id WHERE q.rfq_id=? ORDER BY q.id', [rfq.id]);
     const compared = quotes.map(q => ({ ...q, totals: quoteTotals(q.id) }));
     res.json({ data: { rfq, quotes: compared } });
@@ -199,13 +250,17 @@ router.post('/quotes/:id/accept', authRequired, (req, res, next) => {
     assertCompanyAccess(req, rfq.buyer_company_id);
     const t = quoteTotals(q.id);
     const id = transaction(() => {
+      // Claim the quote atomically: the conditional UPDATE is the race guard, so
+      // two simultaneous accepts cannot both create an order (SQLite serialises
+      // writers; PostgreSQL blocks the second row lock until the first commits).
+      const claimed = run("UPDATE quotes SET status = 'accepted', updated_at = CURRENT_TIMESTAMP WHERE id = ? AND status = 'submitted'", [q.id]);
+      if (claimed.changes !== 1) throw conflict('Quote is not open for acceptance');
       const { id: oid } = run(`INSERT INTO orders (quote_id, rfq_id, buyer_company_id, supplier_company_id, currency, net_total, vat_total, shipping_total, services_total, grand_total, status)
         VALUES (?,?,?,?,?,?,?,?,?,?,?)`,
         [q.id, rfq.id, rfq.buyer_company_id, q.supplier_company_id, 'EGP', t.net, t.vat, t.shipping, t.services, t.grand, 'confirmed']);
       for (const l of t.lines) run('INSERT INTO order_items (order_id, description, qty, unit_price, currency) VALUES (?,?,?,?,?)',
         [oid, l.description, l.qty, l.unit_price, l.currency]);
       run('INSERT INTO order_status_history (order_id, from_status, to_status, changed_by) VALUES (?,?,?,?)', [oid, null, 'confirmed', req.user.id]);
-      run('UPDATE quotes SET status = \'accepted\', updated_at = CURRENT_TIMESTAMP WHERE id = ?', [q.id]);
       run('UPDATE rfqs SET status = \'awarded\', updated_at = CURRENT_TIMESTAMP WHERE id = ?', [rfq.id]);
       return oid;
     });
@@ -232,6 +287,7 @@ router.get('/orders/:id', authRequired, (req, res, next) => {
   try {
     const o = get('SELECT * FROM orders WHERE id = ?', [req.params.id]);
     if (!o) throw notFound('Order');
+    assertOrderParty(req, o);
     const items = query('SELECT * FROM order_items WHERE order_id = ?', [o.id]);
     const history = query('SELECT * FROM order_status_history WHERE order_id = ? ORDER BY id', [o.id]);
     const shipments = query('SELECT * FROM shipments WHERE order_id = ?', [o.id]);
@@ -243,6 +299,7 @@ router.patch('/orders/:id/status', authRequired, (req, res, next) => {
     const { status, note } = z.object({ status: z.enum(ORDER_STATUSES), note: z.string().optional() }).parse(req.body);
     const before = get('SELECT * FROM orders WHERE id = ?', [req.params.id]);
     if (!before) throw notFound('Order');
+    assertOrderParty(req, before);
     run('UPDATE orders SET status = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?', [status, req.params.id]);
     run('INSERT INTO order_status_history (order_id, from_status, to_status, changed_by, note) VALUES (?,?,?,?,?)',
       [req.params.id, before.status, status, req.user.id, note || null]);
@@ -262,6 +319,8 @@ router.post('/orders/:id/shipments', authRequired, validate(shipSchema), (req, r
   try {
     const order = get('SELECT * FROM orders WHERE id = ?', [req.params.id]);
     if (!order) throw notFound('Order');
+    // Only the two trading parties (or an admin) may book a shipment.
+    assertParticipant(req, order.buyer_company_id, order.supplier_company_id);
     const d = req.validated;
     const otp = String(Math.floor(100000 + Math.random() * 900000));
     const otpHash = crypto.createHash('sha256').update(otp).digest('hex');
@@ -276,8 +335,18 @@ router.post('/orders/:id/shipments', authRequired, validate(shipSchema), (req, r
 });
 router.get('/shipments', authRequired, (req, res) => {
   const { page, limit } = pagination(req);
-  const total = query('SELECT COUNT(*) AS c FROM shipments')[0].c;
-  const rows = query('SELECT * FROM shipments ORDER BY id DESC LIMIT ? OFFSET ?', [limit, (page - 1) * limit]);
+  const mine = myCompanyIds(req.user.id);
+  const isAdmin = req.roles.includes('super_admin');
+  let where = '1=1'; const params = [];
+  if (!isAdmin) {
+    if (!mine.length) return paged(res, [], 0, page, limit);
+    const ph = mine.map(() => '?').join(',');
+    where = `(s.carrier_company_id IN (${ph}) OR o.buyer_company_id IN (${ph}) OR o.supplier_company_id IN (${ph}))`;
+    params.push(...mine, ...mine, ...mine);
+  }
+  const total = query(`SELECT COUNT(*) AS c FROM shipments s LEFT JOIN orders o ON o.id=s.order_id WHERE ${where}`, params)[0].c;
+  const rows = query(`SELECT s.* FROM shipments s LEFT JOIN orders o ON o.id=s.order_id WHERE ${where} ORDER BY s.id DESC LIMIT ? OFFSET ?`,
+    [...params, limit, (page - 1) * limit]);
   paged(res, rows, total, page, limit);
 });
 router.post('/shipments/:id/events', authRequired, (req, res, next) => {
@@ -285,6 +354,7 @@ router.post('/shipments/:id/events', authRequired, (req, res, next) => {
     const { status, note } = z.object({ status: z.string().min(1), note: z.string().optional() }).parse(req.body);
     const s = get('SELECT * FROM shipments WHERE id = ?', [req.params.id]);
     if (!s) throw notFound('Shipment');
+    assertShipmentParty(req, s);
     run('UPDATE shipments SET status = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?', [status, req.params.id]);
     run('INSERT INTO shipment_events (shipment_id, status, note, created_by) VALUES (?,?,?,?)', [req.params.id, status, note || null, req.user.id]);
     audit(req.user.id, 'shipment.event', 'shipment', req.params.id, { status: s.status }, { status }, req.ip);
@@ -296,6 +366,7 @@ router.post('/shipments/:id/proof', authRequired, (req, res, next) => {
     const { otp } = z.object({ otp: z.string().min(4) }).parse(req.body);
     const s = get('SELECT * FROM shipments WHERE id = ?', [req.params.id]);
     if (!s) throw notFound('Shipment');
+    assertShipmentParty(req, s);
     const ok = s.otp_hash === crypto.createHash('sha256').update(otp).digest('hex');
     run('INSERT INTO delivery_proofs (shipment_id, proof_type, verified) VALUES (?,?,?)', [req.params.id, 'otp', ok ? 1 : 0]);
     if (!ok) throw badRequest('Invalid OTP');
