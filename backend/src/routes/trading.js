@@ -12,6 +12,45 @@ const { requireFeature } = require('../accounts');
 const RFQ_STATUSES = ['draft', 'open', 'quoted', 'awarded', 'closed', 'cancelled'];
 const ORDER_STATUSES = ['confirmed', 'preparing', 'shipped', 'delivered', 'completed', 'cancelled'];
 
+// Legal transitions. `awarded` is deliberately NOT reachable through PATCH: an
+// award only happens by accepting a quote, which also creates the order. Closed
+// and cancelled are terminal, so a finished RFQ cannot be reopened and an order
+// cannot skip from `confirmed` straight to `completed`.
+const RFQ_TRANSITIONS = {
+  draft: ['open', 'cancelled'],
+  open: ['quoted', 'closed', 'cancelled'],
+  quoted: ['closed', 'cancelled'],
+  awarded: ['closed'],
+  closed: [],
+  cancelled: [],
+};
+const ORDER_TRANSITIONS = {
+  confirmed: ['preparing', 'cancelled'],
+  preparing: ['shipped', 'cancelled'],
+  shipped: ['delivered', 'cancelled'],
+  delivered: ['completed'],
+  completed: [],
+  cancelled: [],
+};
+function assertTransition(kind, from, to, table) {
+  const map = kind === 'rfq' ? RFQ_TRANSITIONS : ORDER_TRANSITIONS;
+  const allowed = map[from] || [];
+  if (!allowed.includes(to)) {
+    throw conflict(`Illegal ${kind} transition: ${from} -> ${to} (allowed: ${allowed.length ? allowed.join(', ') : 'none, state is final'})`);
+  }
+}
+
+// Only a company officer (the owner, or super_admin) may commit the company to a
+// purchase or move a delivery. Membership alone is enough to *read*; it is not
+// enough to spend the company's money or accept goods on its behalf.
+function assertCompanyOfficer(req, companyId) {
+  if (req.roles.includes('super_admin')) return;
+  const member = get('SELECT role_in_company FROM company_members WHERE user_id = ? AND company_id = ?',
+    [req.user.id, Number(companyId)]);
+  if (!member) throw notFound('Resource');
+  if (member.role_in_company !== 'owner') throw forbidden('Only the company owner can perform this action');
+}
+
 function myCompanyIds(userId) {
   return query('SELECT company_id FROM company_members WHERE user_id = ?', [userId]).map(r => r.company_id);
 }
@@ -156,8 +195,12 @@ router.get('/rfqs', authRequired, (req, res) => {
   const { page, limit } = pagination(req);
   const mine = myCompanyIds(req.user.id);
   const isAdmin = req.roles.includes('super_admin');
+  // A user with no company membership owns nothing. Returning the full table in
+  // that case (the previous behaviour, because the filter was guarded by
+  // `mine.length`) exposed every RFQ in the system to any registered account.
+  if (!isAdmin && mine.length === 0) return paged(res, [], 0, page, limit);
   let where = 'r.deleted_at IS NULL'; const params = [];
-  if (!isAdmin && mine.length) { where += ' AND (r.buyer_company_id IN (' + mine.map(() => '?').join(',') + ') OR r.id IN (SELECT rfq_id FROM rfq_recipients WHERE company_id IN (' + mine.map(() => '?').join(',') + ')))'; params.push(...mine, ...mine); }
+  if (!isAdmin) { where += ' AND (r.buyer_company_id IN (' + mine.map(() => '?').join(',') + ') OR r.id IN (SELECT rfq_id FROM rfq_recipients WHERE company_id IN (' + mine.map(() => '?').join(',') + ')))'; params.push(...mine, ...mine); }
   if (req.query.status) { where += ' AND r.status = ?'; params.push(req.query.status); }
   const total = query(`SELECT COUNT(*) AS c FROM rfqs r WHERE ${where}`, params)[0].c;
   const rows = query(`SELECT r.*, c.name_ar AS buyer_ar,
@@ -171,12 +214,20 @@ router.get('/rfqs/:id', authRequired, (req, res, next) => {
     if (!r) throw notFound('RFQ');
     assertRfqVisible(req, r);
     const items = query('SELECT * FROM rfq_items WHERE rfq_id = ?', [r.id]);
-    const recipients = query('SELECT * FROM rfq_recipients WHERE rfq_id = ?', [r.id]);
+    // The invited-company list is the buyer's information. A recipient seeing it
+    // would learn exactly which competitors were invited.
+    const isBuyer = isParticipant(req, r.buyer_company_id);
+    const recipients = isBuyer ? query('SELECT * FROM rfq_recipients WHERE rfq_id = ?', [r.id]) : [];
     const supplierName = (cid) => (get('SELECT name_ar FROM companies WHERE id = ?', [cid]) || {}).name_ar;
     const visible = visibleQuotesFor(req, r);
     const quotes = visible.quotes.map(q => {
       const t = quoteTotals(q.id);
       return { ...q,
+        // Hiding only the display name still leaks the identity through
+        // supplier_company_id and created_by, so a blind RFQ drops the supplier
+        // identifiers entirely until the award.
+        supplier_company_id: visible.showSupplierNames ? q.supplier_company_id : null,
+        created_by: visible.showSupplierNames ? q.created_by : null,
         supplier_ar: visible.showSupplierNames ? supplierName(q.supplier_company_id) : null,
         currency: t.lines.length ? t.lines[0].currency : 'EGP',
         net_total: t.net, vat_total: t.vat, shipping_total: t.shipping, services_total: t.services, grand_total: t.grand };
@@ -193,6 +244,9 @@ router.patch('/rfqs/:id/status', authRequired, (req, res, next) => {
     const before = get('SELECT * FROM rfqs WHERE id = ?', [req.params.id]);
     if (!before) throw notFound('RFQ');
     assertCompanyAccess(req, before.buyer_company_id);
+    assertCompanyOfficer(req, before.buyer_company_id);
+    if (status === 'awarded') throw conflict('An RFQ is awarded by accepting a quote, not by changing its status');
+    if (status !== before.status) assertTransition('rfq', before.status, status);
     run('UPDATE rfqs SET status = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?', [status, req.params.id]);
     audit(req.user.id, 'rfq.status', 'rfq', req.params.id, before, { status }, req.ip);
     res.json({ data: get('SELECT * FROM rfqs WHERE id = ?', [req.params.id]) });
@@ -218,6 +272,14 @@ router.post('/rfqs/:id/quotes', authRequired, requireFeature('submit_quote'), va
     if (!addressed && !req.roles.includes('super_admin')) throw notFound('RFQ');
     if (!['open', 'quoted'].includes(rfq.status)) throw conflict('RFQ is not open for quotes');
     const d = req.validated;
+    // A quote line may only reference an item that belongs to THIS RFQ. Without
+    // this check any integer was accepted, so a line could be linked to another
+    // request's item (or to nothing meaningful) and corrupt the comparison.
+    for (const line of d.lines) {
+      if (line.rfq_item_id == null) continue;
+      const belongs = get('SELECT id FROM rfq_items WHERE id = ? AND rfq_id = ?', [line.rfq_item_id, rfq.id]);
+      if (!belongs) throw badRequest(`rfq_item_id ${line.rfq_item_id} does not belong to this RFQ`);
+    }
     const id = transaction(() => {
       const { id: qid } = run('INSERT INTO quotes (rfq_id, supplier_company_id, created_by, validity_days, status) VALUES (?,?,?,?,?)',
         [rfq.id, d.supplier_company_id, req.user.id, d.validity_days || null, 'submitted']);
@@ -253,7 +315,11 @@ router.get('/rfqs/:id/compare', authRequired, (req, res, next) => {
     const visible = visibleQuotesFor(req, rfq);
     const compared = visible.quotes.map((row) => {
       const q = get('SELECT q.*, c.name_ar AS supplier_ar FROM quotes q JOIN companies c ON c.id=q.supplier_company_id WHERE q.id=?', [row.id]);
-      return { ...q, supplier_ar: visible.showSupplierNames ? q.supplier_ar : null, totals: quoteTotals(q.id) };
+      return { ...q,
+        supplier_company_id: visible.showSupplierNames ? q.supplier_company_id : null,
+        created_by: visible.showSupplierNames ? q.created_by : null,
+        supplier_ar: visible.showSupplierNames ? q.supplier_ar : null,
+        totals: quoteTotals(q.id) };
     });
     res.json({ data: { rfq, quotes: compared } });
   } catch (e) { next(e); }
@@ -266,20 +332,30 @@ router.post('/quotes/:id/accept', authRequired, (req, res, next) => {
     if (!q) throw notFound('Quote');
     const rfq = get('SELECT * FROM rfqs WHERE id = ?', [q.rfq_id]);
     assertCompanyAccess(req, rfq.buyer_company_id);
+    assertCompanyOfficer(req, rfq.buyer_company_id);
+    // One RFQ, one award. Checking the quote's own status was not enough: each
+    // quote has its own status, so accepting two *different* quotes on the same
+    // RFQ created two orders and awarded the same request twice.
+    if (rfq.status === 'awarded') throw conflict('This RFQ has already been awarded');
     const t = quoteTotals(q.id);
     const id = transaction(() => {
-      // Claim the quote atomically: the conditional UPDATE is the race guard, so
-      // two simultaneous accepts cannot both create an order (SQLite serialises
-      // writers; PostgreSQL blocks the second row lock until the first commits).
-      const claimed = run("UPDATE quotes SET status = 'accepted', updated_at = CURRENT_TIMESTAMP WHERE id = ? AND status = 'submitted'", [q.id]);
-      if (claimed.changes !== 1) throw conflict('Quote is not open for acceptance');
+      // Claim the QUOTE and the RFQ atomically. The quote guard stops the same
+      // bid being accepted twice; the RFQ guard stops two different bids being
+      // awarded concurrently. PostgreSQL blocks the second row lock, SQLite
+      // serialises writers, and the loser gets 0 changed rows.
+      const claimedQuote = run("UPDATE quotes SET status = 'accepted', updated_at = CURRENT_TIMESTAMP WHERE id = ? AND status = 'submitted'", [q.id]);
+      if (claimedQuote.changes !== 1) throw conflict('Quote is not open for acceptance');
+      const claimedRfq = run("UPDATE rfqs SET status = 'awarded', updated_at = CURRENT_TIMESTAMP WHERE id = ? AND status IN ('open', 'quoted')", [rfq.id]);
+      if (claimedRfq.changes !== 1) throw conflict('This RFQ has already been awarded');
       const { id: oid } = run(`INSERT INTO orders (quote_id, rfq_id, buyer_company_id, supplier_company_id, currency, net_total, vat_total, shipping_total, services_total, grand_total, status)
         VALUES (?,?,?,?,?,?,?,?,?,?,?)`,
         [q.id, rfq.id, rfq.buyer_company_id, q.supplier_company_id, 'EGP', t.net, t.vat, t.shipping, t.services, t.grand, 'confirmed']);
       for (const l of t.lines) run('INSERT INTO order_items (order_id, description, qty, unit_price, currency) VALUES (?,?,?,?,?)',
         [oid, l.description, l.qty, l.unit_price, l.currency]);
       run('INSERT INTO order_status_history (order_id, from_status, to_status, changed_by) VALUES (?,?,?,?)', [oid, null, 'confirmed', req.user.id]);
-      run('UPDATE rfqs SET status = \'awarded\', updated_at = CURRENT_TIMESTAMP WHERE id = ?', [rfq.id]);
+      for (const other of query("SELECT id FROM quotes WHERE rfq_id = ? AND id <> ? AND status = 'submitted'", [rfq.id, q.id])) {
+        run("UPDATE quotes SET status = 'rejected', updated_at = CURRENT_TIMESTAMP WHERE id = ?", [other.id]);
+      }
       return oid;
     });
     audit(req.user.id, 'order.create', 'order', id, null, { quote_id: q.id, grand_total: t.grand }, req.ip);
@@ -292,8 +368,12 @@ router.get('/orders', authRequired, (req, res) => {
   const { page, limit } = pagination(req);
   const mine = myCompanyIds(req.user.id);
   const isAdmin = req.roles.includes('super_admin');
-  let where = '1=1'; const params = [];
-  if (!isAdmin && mine.length) { where = '(buyer_company_id IN (' + mine.map(() => '?').join(',') + ') OR supplier_company_id IN (' + mine.map(() => '?').join(',') + '))'; params.push(...mine, ...mine); }
+  if (!isAdmin && mine.length === 0) return paged(res, [], 0, page, limit);
+  // Never start from `1=1`: the previous default exposed every order to a user
+  // who belonged to no company at all.
+  let where = '(buyer_company_id IN (' + mine.map(() => '?').join(',') + ') OR supplier_company_id IN (' + mine.map(() => '?').join(',') + '))';
+  const params = [...mine, ...mine];
+  if (isAdmin) { where = '1=1'; params.length = 0; }
   if (req.query.status) { where += ' AND status = ?'; params.push(req.query.status); }
   const total = query(`SELECT COUNT(*) AS c FROM orders WHERE ${where}`, params)[0].c;
   const rows = query(`SELECT o.*, b.name_ar AS buyer_ar, s.name_ar AS supplier_ar FROM orders o
@@ -318,6 +398,11 @@ router.patch('/orders/:id/status', authRequired, (req, res, next) => {
     const before = get('SELECT * FROM orders WHERE id = ?', [req.params.id]);
     if (!before) throw notFound('Order');
     assertOrderParty(req, before);
+    if (!req.roles.includes('super_admin')) {
+      // Either trading party may move the order, but only through the graph.
+      assertCompanyOfficer(req, before.buyer_company_id);
+    }
+    if (status !== before.status) assertTransition('order', before.status, status);
     run('UPDATE orders SET status = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?', [status, req.params.id]);
     run('INSERT INTO order_status_history (order_id, from_status, to_status, changed_by, note) VALUES (?,?,?,?,?)',
       [req.params.id, before.status, status, req.user.id, note || null]);
