@@ -59,7 +59,16 @@ jobs:
       - name: Resolve environment settings
         run: |
           set -euo pipefail
-          required=(GCP_PROJECT_ID GCP_REGION CLOUD_RUN_SERVICE DATABASE_URL JWT_SECRET CORS_ORIGIN API_PUBLIC_URL FIREBASE_PROJECT_ID STORAGE_BUCKET)
+          # Every variable the revision or the migration job actually consumes is
+          # checked here. Missing one must stop the deploy BEFORE a new revision
+          # exists, otherwise the service starts and fails on the first request
+          # that needs the missing value.
+          # SECRET_VERSION pins Secret Manager versions: :latest silently changes
+          # what a redeploy runs, so the version must be explicit and bumping it is
+          # a reviewed change (see docs/10-secrets-and-environments.md).
+          required=(GCP_PROJECT_ID GCP_REGION CLOUD_RUN_SERVICE SECRET_VERSION \
+                    DATABASE_URL JWT_SECRET CORS_ORIGIN API_PUBLIC_URL FIREBASE_PROJECT_ID \
+                    STORAGE_BUCKET SUPABASE_URL SUPABASE_SERVICE_ROLE_KEY)
           missing=()
           for key in "${required[@]}"; do
             if [ -z "${!key:-}" ]; then missing+=("$key"); fi
@@ -73,12 +82,47 @@ jobs:
           GCP_PROJECT_ID: ${{ vars.GCP_PROJECT_ID }}
           GCP_REGION: ${{ vars.GCP_REGION }}
           CLOUD_RUN_SERVICE: ${{ vars.CLOUD_RUN_SERVICE }}
+          SECRET_VERSION: ${{ vars.SECRET_VERSION }}
           API_PUBLIC_URL: ${{ vars.API_PUBLIC_URL }}
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
           JWT_SECRET: ${{ secrets.JWT_SECRET }}
           CORS_ORIGIN: ${{ vars.CORS_ORIGIN }}
           FIREBASE_PROJECT_ID: ${{ vars.FIREBASE_PROJECT_ID }}
           STORAGE_BUCKET: ${{ vars.STORAGE_BUCKET }}
+          SUPABASE_URL: ${{ vars.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+
+      - name: Verify the production config contract before deploying
+        run: |
+          set -euo pipefail
+          # Boot the exact production guard with the values that will be deployed.
+          # This turns a bad value (SQLite URL, dev host in CORS, short JWT secret,
+          # local storage driver, missing Supabase key) into a failed job instead
+          # of a broken revision that still passes the readiness probe.
+          cd backend
+          node -e "
+            const { assertProductionConfig } = require('./src/config');
+            try {
+              assertProductionConfig(process.env);
+              console.log('production config contract satisfied for ' + process.env.ENVIRONMENT);
+            } catch (e) {
+              console.log('::error title=production config::' + e.message.replace(/\n/g, ' | '));
+              process.exit(1);
+            }
+          "
+        env:
+          NODE_ENV: production
+          ENVIRONMENT: ${{ env.ENVIRONMENT }}
+          AUTH_MODE: firebase
+          STORAGE_DRIVER: supabase
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          JWT_SECRET: ${{ secrets.JWT_SECRET }}
+          CORS_ORIGIN: ${{ vars.CORS_ORIGIN }}
+          API_PUBLIC_URL: ${{ vars.API_PUBLIC_URL }}
+          FIREBASE_PROJECT_ID: ${{ vars.FIREBASE_PROJECT_ID }}
+          STORAGE_BUCKET: ${{ vars.STORAGE_BUCKET }}
+          SUPABASE_URL: ${{ vars.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
 
       - name: Build and push image
         run: |
@@ -103,7 +147,7 @@ jobs:
             --region "$GCP_REGION" \
             --command node \
             --args backend/db/migrate.js \
-            --set-secrets DATABASE_URL=DATABASE_URL:latest \
+            --set-secrets "DATABASE_URL=DATABASE_URL:${SECRET_VERSION}" \
             --set-env-vars NODE_ENV=production,LOG_LEVEL=info \
             --max-retries 0 \
             --quiet
@@ -127,7 +171,7 @@ jobs:
             --max-instances 10 \
             --timeout 60 \
             --set-env-vars "NODE_ENV=production,LOG_LEVEL=info,AUTH_MODE=firebase,STORAGE_DRIVER=supabase,GCP_PROJECT_ID=$GCP_PROJECT_ID" \
-            --set-secrets "DATABASE_URL=DATABASE_URL:latest,JWT_SECRET=JWT_SECRET:latest,CORS_ORIGIN=CORS_ORIGIN:latest,API_PUBLIC_URL=API_PUBLIC_URL:latest,FIREBASE_PROJECT_ID=FIREBASE_PROJECT_ID:latest,STORAGE_BUCKET=STORAGE_BUCKET:latest,SUPABASE_URL=SUPABASE_URL:latest,SUPABASE_SERVICE_ROLE_KEY=SUPABASE_SERVICE_ROLE_KEY:latest" \
+            --set-secrets "DATABASE_URL=DATABASE_URL:${SECRET_VERSION},JWT_SECRET=JWT_SECRET:${SECRET_VERSION},CORS_ORIGIN=CORS_ORIGIN:${SECRET_VERSION},API_PUBLIC_URL=API_PUBLIC_URL:${SECRET_VERSION},FIREBASE_PROJECT_ID=FIREBASE_PROJECT_ID:${SECRET_VERSION},STORAGE_BUCKET=STORAGE_BUCKET:${SECRET_VERSION},SUPABASE_URL=SUPABASE_URL:${SECRET_VERSION},SUPABASE_SERVICE_ROLE_KEY=SUPABASE_SERVICE_ROLE_KEY:${SECRET_VERSION}" \
             --quiet
         env:
           GCP_PROJECT_ID: ${{ vars.GCP_PROJECT_ID }}

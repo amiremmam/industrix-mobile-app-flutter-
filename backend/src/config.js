@@ -109,6 +109,21 @@ function assertProductionConfig(env = process.env) {
   }
   if (!env.FIREBASE_PROJECT_ID) problems.push('FIREBASE_PROJECT_ID must be set (Firebase Authentication is mandatory)');
   if (!env.STORAGE_BUCKET) problems.push('STORAGE_BUCKET must be set (uploads need a private bucket)');
+
+  // Uploads must be validated at boot, not at the first upload. The deploy
+  // workflow sets STORAGE_DRIVER=supabase explicitly; if the credentials are
+  // missing the process used to start happily and then fail on the first file,
+  // which turns a configuration mistake into a runtime outage.
+  const storageDriver = (env.STORAGE_DRIVER || '').toLowerCase();
+  if (!storageDriver) problems.push('STORAGE_DRIVER must be set explicitly in production (local | supabase)');
+  else if (storageDriver === 'local') {
+    problems.push('STORAGE_DRIVER=local is dev/test only: production uploads must go to private object storage');
+  } else if (storageDriver === 'supabase') {
+    if (!env.SUPABASE_URL) problems.push('SUPABASE_URL must be set when STORAGE_DRIVER=supabase');
+    if (!env.SUPABASE_SERVICE_ROLE_KEY) problems.push('SUPABASE_SERVICE_ROLE_KEY must be set when STORAGE_DRIVER=supabase');
+  } else {
+    problems.push(`Unknown STORAGE_DRIVER "${storageDriver}" (expected local or supabase)`);
+  }
   if ((env.AUTH_MODE || 'hybrid') !== 'firebase') {
     problems.push('AUTH_MODE must be "firebase" in production so passwords are owned by Firebase');
   }

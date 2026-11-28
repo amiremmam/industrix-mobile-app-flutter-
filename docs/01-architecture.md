@@ -4,8 +4,8 @@
 
 | Layer | Choice | Why |
 |---|---|---|
-| Backend | **Node.js 22 + Express 4**, REST `/api/v1`, modular monolith | Zero native deps (uses built-in `node:sqlite`), fast to test, easy to port to PostgreSQL later. |
-| Primary DB (target) | **PostgreSQL 15+** | Relations, transactions, constraints, JSONB dynamic attributes, FTS with Arabic, RLS, migrations. |
+| Backend | **Node.js 22 + Express 4**, REST `/api/v1`, modular monolith | Zero native deps for dev (built-in `node:sqlite`); production runs the same code on managed PostgreSQL through the `pg` driver. |
+| Primary DB (production) | **PostgreSQL 15+** (tested on 16 and 19) | Relations, transactions, constraints, JSONB dynamic attributes, FTS with Arabic, RLS, migrations. SQLite is dev/test only and is refused in production. |
 | Dev/test DB | **SQLite via `node:sqlite`** (same SQL, same migrations) | Runs anywhere with no install; schema is written PG-compatible. |
 | Auth | **JWT access + hashed refresh tokens** (bcrypt), RBAC | Centralized; no sensitive logic in clients. |
 | Web platform | **Responsive vanilla JS SPA** (`web/`) — no build step | Runs immediately; shares tokens + API with admin. |
@@ -39,7 +39,7 @@ industrix/
 
 `identity` (users, roles, sessions) · `organizations` (companies, members, verification) · `geo` (countries/governorates/cities) · `taxonomy` (6 schemes + dynamic attributes) · `catalog` (brands, products) · `supply` (offers, tiers, add-ons) · `services` (service listings, coverage, pricing) · `trading` (RFQ, quotes, compare, orders) · `logistics` (vehicles, shipments, OTP proof) · `engagement` (notifications, messages, reviews, reports) · `platform` (files, audit, settings, translations, reports).
 
-Each module = `routes/<domain>.js` + shared `db.js`/`auth.js`/`rbac.js`/`validation.js`. Business rules live **only** in the backend; clients render + call the API. Repository pattern is expressed as data-access functions per module (no ORM lock-in), so swapping SQLite→PostgreSQL is a connection-string + driver change.
+Each module = `routes/<domain>.js` + shared `db.js`/`auth.js`/`rbac.js`/`validation.js`. Business rules live **only** in the backend; clients render + call the API. Repository pattern is expressed as data-access functions per module (no ORM lock-in), so SQLite (dev/test) and PostgreSQL (production) run the same route code — the driver is selected by `DATABASE_URL` alone.
 
 ## 4. Cross-cutting concerns
 
@@ -62,4 +62,4 @@ Factory creates **RFQ** (items + specs + delivery + deadline) → backend matche
 
 - **Dev:** `node src/server.js` (SQLite file `backend/data/industrix.db`), web at `/`, admin at `/admin`, API at `/api/v1`.
 - **Test:** ephemeral SQLite + `node --test`.
-- **Prod (Phase 10):** PostgreSQL + object storage + reverse proxy (nginx) + process manager; migrations run on deploy; nightly backups. Documented in `backend/README.md`.
+- **Prod (Phase 10):** managed PostgreSQL + private object storage (Supabase, replaceable driver) + Cloud Run behind Google-managed TLS; migrations run as a Cloud Run Job before the new revision takes traffic; backups via the provider with a documented, still-unexecuted restore drill. See `docs/10-secrets-and-environments.md` and `docs/11-runbook.md`.
