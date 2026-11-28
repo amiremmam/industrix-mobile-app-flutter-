@@ -63,6 +63,12 @@ function productionEnv(overrides = {}) {
     API_PUBLIC_URL: 'https://api.industrix.app',
     FIREBASE_PROJECT_ID: 'industrix-prod',
     STORAGE_BUCKET: 'industrix-private-prod',
+    // Production uploads must reach private object storage, so the driver and its
+    // credentials are part of the boot contract (a missing key used to surface
+    // only on the first upload, long after the deploy reported success).
+    STORAGE_DRIVER: 'supabase',
+    SUPABASE_URL: 'https://project.supabase.co',
+    SUPABASE_SERVICE_ROLE_KEY: 'service-role-key-placeholder',
     AUTH_MODE: 'firebase',
     ...overrides,
   };
@@ -108,4 +114,24 @@ test('boot: a production server process really exits when misconfigured', () => 
   });
   assert.equal(res.status, 1, `expected exit 1, got ${res.status}`);
   assert.match(res.stderr, /Refusing to start|JWT_SECRET must be set/);
+});
+
+test('boot: storage is validated at boot, not on the first upload', () => {
+  // No driver at all: production must not guess between local disk and a bucket.
+  const noDriver = productionEnv();
+  delete noDriver.STORAGE_DRIVER;
+  assert.throws(() => assertProductionConfig(noDriver), /STORAGE_DRIVER/);
+
+  // Local disk is a dev/test convenience, never a production store.
+  assert.throws(() => assertProductionConfig(productionEnv({ STORAGE_DRIVER: 'local' })), /local is dev\/test only/);
+
+  // The Supabase driver needs both halves of its credential pair.
+  const noKey = productionEnv();
+  delete noKey.SUPABASE_SERVICE_ROLE_KEY;
+  assert.throws(() => assertProductionConfig(noKey), /SUPABASE_SERVICE_ROLE_KEY/);
+  const noUrl = productionEnv();
+  delete noUrl.SUPABASE_URL;
+  assert.throws(() => assertProductionConfig(noUrl), /SUPABASE_URL/);
+
+  assert.throws(() => assertProductionConfig(productionEnv({ STORAGE_DRIVER: 's3' })), /Unknown STORAGE_DRIVER/);
 });

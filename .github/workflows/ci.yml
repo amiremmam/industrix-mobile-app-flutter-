@@ -62,12 +62,172 @@ jobs:
           API_PUBLIC_URL=https://api.industrix.app \
           FIREBASE_PROJECT_ID=industrix-ci \
           STORAGE_BUCKET=industrix-ci-private \
+          STORAGE_DRIVER=supabase \
+          SUPABASE_URL=https://ci-placeholder.supabase.co \
+          SUPABASE_SERVICE_ROLE_KEY=ci-placeholder-not-a-real-key \
           AUTH_MODE=firebase \
           NODE_ENV=production \
           timeout 15 node src/server.js > prod-boot.log 2>&1 || true
           # It must get past the config guards (the DB is unreachable on purpose);
           # a guard failure would print "Refusing to start".
           ! grep -q "Refusing to start" prod-boot.log
+
+
+  postgres:
+    name: Backend on a real PostgreSQL 16 service
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: backend
+    # A real server, not an in-process fake. PGlite cannot show differences in
+    # SQL dialect, locking, identity columns or default privileges; this job can.
+    services:
+      postgres:
+        image: postgres:16.4-alpine
+        env:
+          POSTGRES_USER: industrix
+          POSTGRES_PASSWORD: ci-only-not-a-secret
+          POSTGRES_DB: industrix
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U industrix -d industrix"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    env:
+      DATABASE_URL: postgres://industrix:ci-only-not-a-secret@127.0.0.1:5432/industrix
+      PGSSL: 'off'
+      NODE_ENV: test
+      JWT_SECRET: ci-test-secret-please-do-not-reuse-0123456789
+      LOG_LEVEL: warn
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: backend/package-lock.json
+
+      - run: npm ci
+
+      - name: Wait for PostgreSQL and prove it is the managed-style server
+        run: |
+          for i in $(seq 1 30); do
+            if node -e "const {Client}=require('pg');const c=new Client({connectionString:process.env.DATABASE_URL});c.connect().then(()=>c.end()).then(()=>process.exit(0)).catch(()=>process.exit(1))"; then
+              break
+            fi
+            sleep 2
+          done
+          node -e "const {Client}=require('pg');const c=new Client({connectionString:process.env.DATABASE_URL});c.connect().then(async()=>{const r=await c.query('select version()');console.log(r.rows[0].version);await c.end();})"
+
+      - name: Migrate an empty database, then re-run to prove idempotency
+        run: |
+          npm run migrate
+          npm run migrate | tee second-run.log
+          grep -q "0 applied" second-run.log || { echo "::error::migrations are not idempotent"; exit 1; }
+
+      - name: Seed, then re-seed to prove it is re-runnable
+        run: |
+          npm run seed
+          npm run seed
+
+      - name: PostgreSQL suite (parity + isolation), re-run for order independence
+        run: |
+          npm run test:pg
+          npm run test:pg
+
+      - name: Data survives a backend restart (live HTTP read-back)
+        run: |
+          set -euo pipefail
+          node -e "
+            const { spawnSync } = require('node:child_process');
+            const http = require('node:http');
+            const get = (path) => new Promise((resolve, reject) => {
+              http.get({ host: '127.0.0.1', port: 4055, path }, (res) => {
+                let b = ''; res.on('data', (c) => (b += c)); res.on('end', () => resolve({ status: res.statusCode, body: b }));
+              }).on('error', reject);
+            });
+            // Poll HTTP rather than the "listening" log line: LOG_LEVEL=warn silences it.
+            async function start() {
+              const p = require('node:child_process').spawn('node', ['src/server.js'], { env: { ...process.env, PORT: '4055' }, stdio: ['ignore', 'pipe', 'pipe'] });
+              const deadline = Date.now() + 60000;
+              for (;;) {
+                try { const r = await get('/api/v1/health'); if (r.status === 200) return p; } catch {}
+                if (Date.now() > deadline) { p.kill('SIGKILL'); throw new Error('backend did not start within 60s'); }
+                await new Promise((r) => setTimeout(r, 500));
+              }
+            }
+            const stop = (p) => new Promise((r) => { p.on('exit', r); p.kill('SIGTERM'); });
+            (async () => {
+              let p = await start();
+              const ready = await get('/api/v1/ready');
+              if (ready.status !== 200) throw new Error('ready failed: ' + ready.body);
+              const before = await get('/api/v1/products?limit=1');
+              if (before.status !== 200) throw new Error('products failed: ' + before.body);
+              const total = JSON.parse(before.body).total;
+              await stop(p);
+              p = await start();
+              const after = await get('/api/v1/products?limit=1');
+              const totalAfter = JSON.parse(after.body).total;
+              await stop(p);
+              if (total !== totalAfter) throw new Error('row count changed across restart: ' + total + ' -> ' + totalAfter);
+              if (!(totalAfter > 0)) throw new Error('no rows survived the restart');
+              console.log('rows survived restart:', totalAfter);
+            })().catch((e) => { console.error(e); process.exit(1); });
+          "
+
+      - name: Concurrency — a quote can only be accepted once
+        run: |
+          node -e "
+            const { spawn } = require('node:child_process');
+            const base = 'http://127.0.0.1:4056/api/v1';
+            const post = (p, body, token) => fetch(base + p, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: 'Bearer ' + token } : {}) },
+              body: JSON.stringify(body),
+            }).then(async (r) => ({ status: r.status, json: await r.json().catch(() => ({})) }));
+            (async () => {
+              const server = spawn('node', ['src/server.js'], { env: { ...process.env, PORT: '4056' }, stdio: ['ignore', 'pipe', 'pipe'] });
+              const deadline = Date.now() + 60000;
+              for (;;) {
+                try { const r = await fetch(base + '/health'); if (r.ok) break; } catch {}
+                if (Date.now() > deadline) { server.kill('SIGKILL'); throw new Error('backend did not start within 60s'); }
+                await new Promise((r) => setTimeout(r, 500));
+              }
+              try {
+                const admin = await post('/auth/login', { identifier: 'admin@industrix.local', password: 'Admin123!' });
+                const factory = await post('/auth/login', { identifier: 'factory@demo.local', password: 'Factory123!' });
+                const supplier = await post('/auth/login', { identifier: 'supplier@demo.local', password: 'Supplier123!' });
+                const cos = await fetch(base + '/companies?limit=50', { headers: { Authorization: 'Bearer ' + admin.json.data.accessToken } }).then((r) => r.json());
+                // The seeded demo users own specific companies; ordering is id DESC,
+                // so selecting by type alone picks the wrong company and gets a 403.
+                const buyer = cos.data.find((c) => c.type === 'factory' && c.name_ar.includes('السعادة'));
+                const seller = cos.data.find((c) => c.type === 'supplier' && c.name_ar.includes('النور'));
+                if (!buyer || !seller) throw new Error('seeded demo companies not found');
+                const rfq = await post('/rfqs', {
+                  buyer_company_id: buyer.id, title: 'Concurrency probe',
+                  items: [{ description: 'probe', qty: 1 }], recipient_company_ids: [seller.id],
+                }, factory.json.data.accessToken);
+                if (rfq.status !== 201) throw new Error('rfq failed: ' + JSON.stringify(rfq.json));
+                const quote = await post('/rfqs/' + rfq.json.data.id + '/quotes', {
+                  supplier_company_id: seller.id, lines: [{ description: 'probe', qty: 1, unit_price: 10 }],
+                }, supplier.json.data.accessToken);
+                if (quote.status !== 201) throw new Error('quote failed: ' + JSON.stringify(quote.json));
+                const results = await Promise.all(Array.from({ length: 8 }, () =>
+                  post('/quotes/' + quote.json.data.id + '/accept', {}, factory.json.data.accessToken)));
+                const created = results.filter((r) => r.status === 201).length;
+                const conflicts = results.filter((r) => r.status === 409).length;
+                const other = results.map((r) => r.status).filter((s) => s !== 201 && s !== 409);
+                console.log('201:', created, '409:', conflicts, 'other:', other);
+                if (created !== 1) throw new Error('expected exactly one order, got ' + created);
+                if (conflicts !== 7) throw new Error('expected seven conflicts, got ' + conflicts);
+                if (other.length) throw new Error('unexpected statuses: ' + other);
+              } finally { server.kill('SIGTERM'); }
+            })().catch((e) => { console.error(e); process.exit(1); });
+          "
+        env:
+          PORT: '4056'
 
   flutter:
     name: Flutter (analyze + tests + dev APK)
