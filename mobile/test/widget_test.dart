@@ -202,9 +202,10 @@ void main() {
     ));
     await tester.pumpAndSettle();
     expect(find.text('إكمال الملف'), findsOneWidget);
-    // Onboarding is skippable: the account can browse while incomplete.
-    expect(find.text('الدخول إلى التطبيق الآن'), findsOneWidget);
-    await tester.tap(find.text('الدخول إلى التطبيق الآن'));
+    // Onboarding is skippable: the account can browse while incomplete. The skip
+    // action lives in the app bar of the onboarding screen.
+    expect(find.text('لاحقًا'), findsOneWidget);
+    await tester.tap(find.text('لاحقًا'));
     await tester.pumpAndSettle();
     expect(find.byType(NavigationBar), findsOneWidget);
   });
