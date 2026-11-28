@@ -151,6 +151,7 @@ test('pg: full trading chain RFQ -> quote -> compare -> order -> shipment', asyn
   const companies = (await call('GET', '/companies?limit=50', null, admin.accessToken)).json.data;
   const buyer = companies.find((c) => c.type === 'factory' && c.name_ar.includes('السعادة'));
   const seller = companies.find((c) => c.type === 'supplier' && c.name_ar.includes('النور'));
+  const carrier = companies.find((c) => c.type === 'logistics');
   assert.ok(buyer && seller, 'seeded companies present');
 
   const rfq = await call('POST', '/rfqs', {
@@ -181,9 +182,11 @@ test('pg: full trading chain RFQ -> quote -> compare -> order -> shipment', asyn
   assert.equal(order.status, 201, JSON.stringify(order.json));
   assert.equal(Number(order.json.data.grand_total), 17118);
 
+  // The carrier must be a real logistics company, and the OTP goes to the buyer,
+  // so the booking is made by the buyer here.
   const shipment = await call('POST', `/orders/${order.json.data.id}/shipments`, {
-    carrier_company_id: seller.id, tracking_no: 'PG-TRACK-1',
-  }, supplier.accessToken);
+    carrier_company_id: carrier.id, tracking_no: 'PG-TRACK-1',
+  }, factory.accessToken);
   assert.equal(shipment.status, 201, JSON.stringify(shipment.json));
   assert.ok(shipment.json.data.id > 0);
 });

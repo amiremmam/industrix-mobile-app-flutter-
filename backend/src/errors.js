@@ -11,6 +11,17 @@ const unauthorized = (msg = 'Unauthorized') => new ApiError(401, 'UNAUTHORIZED',
 const badRequest = (msg, details) => new ApiError(400, 'BAD_REQUEST', msg, details);
 const conflict = (msg) => new ApiError(409, 'CONFLICT', msg);
 function errorHandler(err, req, res, next) {
+  // Route handlers that parse inline (instead of using validate()) throw a
+  // ZodError. Without this it surfaced as an unhandled 500 for what is plainly a
+  // client mistake — a 400 is the correct answer.
+  if (err && err.name === 'ZodError' && Array.isArray(err.issues)) {
+    const details = {};
+    for (const issue of err.issues) {
+      const key = (issue.path || []).join('.') || '_';
+      (details[key] = details[key] || []).push(issue.message);
+    }
+    return res.status(400).json({ error: { code: 'BAD_REQUEST', message: 'Validation failed', details } });
+  }
   if (err instanceof ApiError) {
     return res.status(err.status).json({ error: { code: err.code, message: err.message, details: err.details || null } });
   }

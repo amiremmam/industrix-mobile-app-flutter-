@@ -320,12 +320,19 @@ test('isolation: shipments are visible to, and mutable by, parties only', async 
   const shipId = ship.json.data.id;
 
   // Shipper and trading parties may progress it; an unrelated company may not.
-  const outsiderEvent = await call('POST', `/shipments/${shipId}/events`, { status: 'delivered' }, supplierB.token);
+  // The status must be one of the real event values now, so this also proves the
+  // endpoint is not a free-form status setter.
+  const outsiderEvent = await call('POST', `/shipments/${shipId}/events`, { status: 'in_transit' }, supplierB.token);
   assert.equal(outsiderEvent.status, 404, JSON.stringify(outsiderEvent.json));
   assert.equal(db.get('SELECT status FROM shipments WHERE id = ?', [shipId]).status, 'booked', 'outsider changed nothing');
 
-  const carrierEvent = await call('POST', `/shipments/${shipId}/events`, { status: 'in_transit' }, carrier.token);
+  // booked -> in_transit is not a legal step; the graph must be walked in order.
+  const skip = await call('POST', `/shipments/${shipId}/events`, { status: 'in_transit' }, carrier.token);
+  assert.equal(skip.status, 409, JSON.stringify(skip.json));
+  const carrierEvent = await call('POST', `/shipments/${shipId}/events`, { status: 'picked_up' }, carrier.token);
   assert.equal(carrierEvent.status, 200, JSON.stringify(carrierEvent.json));
+  const nextEvent = await call('POST', `/shipments/${shipId}/events`, { status: 'in_transit' }, carrier.token);
+  assert.equal(nextEvent.status, 200, JSON.stringify(nextEvent.json));
 
   // The delivery OTP proves possession; a non-party must not be able to brute it
   // or to write a proof row.
@@ -513,8 +520,16 @@ test('state machine: the legal order path still works end to end', async () => {
   const quote = await newQuote(rfq.id, 5000);
   const order = await call('POST', `/quotes/${quote.id}/accept`, {}, buyerA.token);
   const orderId = order.json.data.id;
-  for (const status of ['preparing', 'shipped', 'delivered', 'completed']) {
-    const step = await call('PATCH', `/orders/${orderId}/status`, { status }, buyerA.token);
+  // Every step is performed by a party that is allowed to perform it: the role
+  // is derived from the caller's company on THIS order, not from a global role.
+  const steps = [
+    ['preparing', supplierA.token],   // the supplier prepares
+    ['shipped', supplierA.token],     // the supplier hands over
+    ['delivered', buyerA.token],      // the recipient confirms
+    ['completed', buyerA.token],      // the recipient closes
+  ];
+  for (const [status, token] of steps) {
+    const step = await call('PATCH', `/orders/${orderId}/status`, { status }, token);
     assert.equal(step.status, 200, `${status}: ${JSON.stringify(step.json)}`);
   }
   const history = await call('GET', `/orders/${orderId}`, null, buyerA.token);
@@ -594,4 +609,137 @@ test('quote lines: rfq_item_id must belong to the RFQ being quoted', async () =>
     lines: [{ rfq_item_id: ownItems.json.data.items[0].id, description: 'correctly linked', qty: 1, unit_price: 20 }],
   }, supplierA.token);
   assert.equal(good.status, 201, JSON.stringify(good.json));
+});
+
+// ── Round 3: shipping and delivery, from the second external audit ──────────
+
+async function newCarrier() {
+  return newActor('logistics', 'logistics');
+}
+
+// Builds an order that is ready to ship, returning ids and tokens.
+async function newOrder(title = 'Shipping audit order') {
+  const rfq = await newRfq(title);
+  const quote = await newQuote(rfq.id, 3000);
+  const order = await call('POST', `/quotes/${quote.id}/accept`, {}, buyerA.token);
+  assert.equal(order.status, 201, JSON.stringify(order.json));
+  return { rfq, quote, orderId: order.json.data.id };
+}
+
+test('shipping: the carrier must be a real logistics/freight company', async () => {
+  const { orderId } = await newOrder('Carrier validation');
+
+  const ghost = await call('POST', `/orders/${orderId}/shipments`, { carrier_company_id: 999999 }, buyerA.token);
+  assert.equal(ghost.status, 400, JSON.stringify(ghost.json));
+  assert.equal(dbCount('SELECT COUNT(*) AS c FROM shipments WHERE order_id = ?', [orderId]), 0);
+
+  // A supplier is a legitimate company but is not a carrier. Accepting it used to
+  // hand it the carrier's read/write rights over the shipment.
+  const wrongType = await call('POST', `/orders/${orderId}/shipments`, { carrier_company_id: supplierA.companyId }, buyerA.token);
+  assert.equal(wrongType.status, 400, JSON.stringify(wrongType.json));
+  assert.equal(dbCount('SELECT COUNT(*) AS c FROM shipments WHERE order_id = ?', [orderId]), 0);
+
+  const trucker = await newCarrier();
+  const ok = await call('POST', `/orders/${orderId}/shipments`, { carrier_company_id: trucker.companyId }, buyerA.token);
+  assert.equal(ok.status, 201, JSON.stringify(ok.json));
+});
+
+test('shipping: the delivery OTP goes to the receiving company, not the booker', async () => {
+  const { orderId } = await newOrder('OTP confidentiality');
+  const trucker = await newCarrier();
+
+  // The supplier books the transport. It must not receive the code that proves
+  // the goods arrived — otherwise it can confirm its own delivery.
+  const bySupplier = await call('POST', `/orders/${orderId}/shipments`, { carrier_company_id: trucker.companyId }, supplierA.token);
+  assert.equal(bySupplier.status, 201, JSON.stringify(bySupplier.json));
+  assert.equal(bySupplier.json.data.delivery_otp, undefined, 'the supplier must not be handed the OTP');
+
+  const byBuyer = await call('POST', `/orders/${orderId}/shipments`, { carrier_company_id: trucker.companyId }, buyerA.token);
+  assert.equal(byBuyer.status, 201, JSON.stringify(byBuyer.json));
+  assert.ok(byBuyer.json.data.delivery_otp, 'the buyer does receive it');
+});
+
+test('delivery: "delivered" cannot be published through the events endpoint', async () => {
+  const { orderId } = await newOrder('Delivered without proof');
+  const trucker = await newCarrier();
+  const ship = await call('POST', `/orders/${orderId}/shipments`, { carrier_company_id: trucker.companyId }, buyerA.token);
+  const shipId = ship.json.data.id;
+
+  // `delivered` is not in the event vocabulary at all.
+  const noProof = await call('POST', `/shipments/${shipId}/events`, { status: 'delivered' }, trucker.token);
+  assert.equal(noProof.status, 400, JSON.stringify(noProof.json));
+  assert.equal(db.get('SELECT status FROM shipments WHERE id = ?', [shipId]).status, 'booked', 'nothing changed');
+
+  // Progress must follow the graph, so a carrier cannot skip straight to the end.
+  const skip = await call('POST', `/shipments/${shipId}/events`, { status: 'out_for_delivery' }, trucker.token);
+  assert.equal(skip.status, 409, JSON.stringify(skip.json));
+  for (const status of ['picked_up', 'in_transit', 'out_for_delivery']) {
+    const step = await call('POST', `/shipments/${shipId}/events`, { status }, trucker.token);
+    assert.equal(step.status, 200, `${status}: ${JSON.stringify(step.json)}`);
+  }
+  // Even at out_for_delivery, only the OTP moves it to delivered.
+  assert.equal(db.get('SELECT status FROM shipments WHERE id = ?', [shipId]).status, 'out_for_delivery');
+  const proof = await call('POST', `/shipments/${shipId}/proof`, { otp: ship.json.data.delivery_otp }, buyerA.token);
+  assert.equal(proof.status, 200, JSON.stringify(proof.json));
+  assert.equal(db.get('SELECT status FROM shipments WHERE id = ?', [shipId]).status, 'delivered');
+});
+
+test('delivery: a wrong OTP writes no proof row, and is audited; a repeat is idempotent', async () => {
+  const { orderId } = await newOrder('OTP attempts');
+  const trucker = await newCarrier();
+  const ship = await call('POST', `/orders/${orderId}/shipments`, { carrier_company_id: trucker.companyId }, buyerA.token);
+  const shipId = ship.json.data.id;
+
+  const wrong = await call('POST', `/shipments/${shipId}/proof`, { otp: '000000' }, buyerA.token);
+  assert.equal(wrong.status, 400, JSON.stringify(wrong.json));
+  assert.equal(dbCount('SELECT COUNT(*) AS c FROM delivery_proofs WHERE shipment_id = ?', [shipId]), 0,
+    'a failed guess must leave no proof row');
+  assert.equal(dbCount("SELECT COUNT(*) AS c FROM audit_logs WHERE action = 'shipment.proof_failed' AND entity_id = ?", [shipId]), 1,
+    'the failed attempt is audited instead');
+
+  const right = await call('POST', `/shipments/${shipId}/proof`, { otp: ship.json.data.delivery_otp }, buyerA.token);
+  assert.equal(right.status, 200, JSON.stringify(right.json));
+  const again = await call('POST', `/shipments/${shipId}/proof`, { otp: ship.json.data.delivery_otp }, buyerA.token);
+  assert.equal(again.status, 200, JSON.stringify(again.json));
+  assert.equal(again.json.data.already, true);
+  assert.equal(dbCount('SELECT COUNT(*) AS c FROM delivery_proofs WHERE shipment_id = ?', [shipId]), 1,
+    'exactly one proof row, not one per call');
+});
+
+test('delivery: only the receiving company may present the OTP', async () => {
+  const { orderId } = await newOrder('OTP actor');
+  const trucker = await newCarrier();
+  const ship = await call('POST', `/orders/${orderId}/shipments`, { carrier_company_id: trucker.companyId }, buyerA.token);
+  const shipId = ship.json.data.id;
+
+  // The carrier and the supplier are parties, but the code is the recipient's.
+  for (const token of [supplierA.token, trucker.token]) {
+    const denied = await call('POST', `/shipments/${shipId}/proof`, { otp: ship.json.data.delivery_otp }, token);
+    assert.equal(denied.status, 403, JSON.stringify(denied.json));
+  }
+  assert.equal(db.get('SELECT status FROM shipments WHERE id = ?', [shipId]).status, 'booked');
+});
+
+test('order steps: each transition is performed by the party that owns that step', async () => {
+  const { orderId } = await newOrder('Order actor matrix');
+
+  // The BUYER cannot prepare or ship: that work belongs to the supplier.
+  const buyerPrepare = await call('PATCH', `/orders/${orderId}/status`, { status: 'preparing' }, buyerA.token);
+  assert.equal(buyerPrepare.status, 403, `buyer preparing: ${JSON.stringify(buyerPrepare.json)}`);
+  const buyerShip = await call('PATCH', `/orders/${orderId}/status`, { status: 'shipped' }, buyerA.token);
+  assert.equal(buyerShip.status, 403, `buyer shipping: ${JSON.stringify(buyerShip.json)}`);
+
+  // The SUPPLIER prepares and ships — this is the case the previous round broke.
+  for (const status of ['preparing', 'shipped']) {
+    const step = await call('PATCH', `/orders/${orderId}/status`, { status }, supplierA.token);
+    assert.equal(step.status, 200, `supplier ${status}: ${JSON.stringify(step.json)}`);
+  }
+  // The supplier cannot declare the goods received.
+  const supplierDeliver = await call('PATCH', `/orders/${orderId}/status`, { status: 'delivered' }, supplierA.token);
+  assert.equal(supplierDeliver.status, 403, `supplier declaring delivery: ${JSON.stringify(supplierDeliver.json)}`);
+  // The buyer confirms and completes.
+  for (const status of ['delivered', 'completed']) {
+    const step = await call('PATCH', `/orders/${orderId}/status`, { status }, buyerA.token);
+    assert.equal(step.status, 200, `buyer ${status}: ${JSON.stringify(step.json)}`);
+  }
 });

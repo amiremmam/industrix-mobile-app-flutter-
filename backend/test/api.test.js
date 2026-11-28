@@ -86,6 +86,9 @@ test('trading: RFQ -> quote -> compare -> accept -> order -> shipment OTP', asyn
   assert.equal(companies.status, 200);
   const factoryCo = companies.json.data.find(c => c.type === 'factory');
   const supplierCo = companies.json.data.find(c => c.type === 'supplier');
+  // A carrier must actually be a logistics/freight company now; the old test used
+  // the supplier's own id, which was accepted because nothing was validated.
+  const carrierCo = companies.json.data.find(c => c.type === 'logistics');
   assert.ok(factoryCo && supplierCo);
 
   const rfq = await call('POST', '/rfqs', {
@@ -114,9 +117,10 @@ test('trading: RFQ -> quote -> compare -> accept -> order -> shipment OTP', asyn
   assert.equal(order.json.data.grand_total, 17118);
 
   const ship = await call('POST', `/orders/${order.json.data.id}/shipments`, {
-    carrier_company_id: supplierCo.id, cargo: 'PLC units',
+    carrier_company_id: carrierCo.id, cargo: 'PLC units',
   }, factory.accessToken);
   assert.equal(ship.status, 201, JSON.stringify(ship.json));
+  // The OTP belongs to the receiving company, so the booker (the buyer) gets it.
   assert.ok(ship.json.data.delivery_otp);
   const proof = await call('POST', `/shipments/${ship.json.data.id}/proof`, { otp: ship.json.data.delivery_otp }, factory.accessToken);
   assert.equal(proof.status, 200);

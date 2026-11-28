@@ -87,12 +87,25 @@ class _OrdersScreenState extends State<OrdersScreen> {
 
   void _showOrder(Map<String, dynamic> o) {
     final locale = Localizations.localeOf(context);
+    // The list row only carries totals. Fetching the order adds its line items,
+    // status history and — the part that was missing entirely — its shipments.
     showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
-      builder: (ctx) => Padding(
+      builder: (ctx) => FutureBuilder<Map<String, dynamic>>(
+        future: _repo.order(o['id'] as int),
+        builder: (ctx, snap) =>
+            _orderSheet(ctx, locale, snap.data ?? o, snap.connectionState == ConnectionState.waiting),
+      ),
+    );
+  }
+
+  Widget _orderSheet(BuildContext ctx, Locale locale, Map<String, dynamic> o, bool loading) {
+    final shipments = (o['shipments'] as List?) ?? const [];
+    return Padding(
         padding: const EdgeInsets.all(20),
-        child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+        child: SingleChildScrollView(
+          child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
           Text('${AppStrings.get('orderDetail', locale)} #${o['id']}',
               style: Theme.of(ctx).textTheme.headlineSmall),
           const SizedBox(height: 12),
@@ -102,9 +115,63 @@ class _OrdersScreenState extends State<OrdersScreen> {
           _row(AppStrings.get('servicesC', locale), money(o['services_total'], (o['currency'] ?? 'EGP').toString())),
           const Divider(height: 24),
           _row(AppStrings.get('grand', locale), money(o['grand_total'], (o['currency'] ?? 'EGP').toString()), bold: true),
+          if (loading) const Padding(padding: EdgeInsets.only(top: 12), child: LinearProgressIndicator()),
+          if (!loading && shipments.isNotEmpty) ...[
+            const Divider(height: 24),
+            Text(AppStrings.get('shipment', locale), style: Theme.of(ctx).textTheme.titleMedium),
+            const SizedBox(height: 8),
+            ...shipments.map((raw) {
+              final sh = raw as Map<String, dynamic>;
+              final status = (sh['status'] ?? '').toString();
+              final canConfirm = status == 'out_for_delivery' || status == 'in_transit';
+              return Padding(
+                padding: const EdgeInsets.only(bottom: 8),
+                child: Row(children: [
+                  Expanded(child: Text('#${sh['id']} · $status')),
+                  if (canConfirm)
+                    TextButton(
+                      onPressed: () => _confirmDelivery(ctx, sh['id'] as int),
+                      child: Text(AppStrings.get('confirmDelivery', locale)),
+                    ),
+                ]),
+              );
+            }),
+          ],
         ]),
+        ),
+    );
+  }
+
+  /// Asks for the delivery code and presents it to the API. The server decides
+  /// whether this account is the receiving company; the UI does not.
+  Future<void> _confirmDelivery(BuildContext ctx, int shipmentId) async {
+    final locale = Localizations.localeOf(ctx);
+    final controller = TextEditingController();
+    final code = await showDialog<String>(
+      context: ctx,
+      builder: (d) => AlertDialog(
+        title: Text(AppStrings.get('confirmDelivery', locale)),
+        content: TextField(
+          controller: controller,
+          keyboardType: TextInputType.number,
+          maxLength: 6,
+          decoration: InputDecoration(labelText: AppStrings.get('deliveryCode', locale)),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(d), child: Text(AppStrings.get('cancel', locale))),
+          ElevatedButton(onPressed: () => Navigator.pop(d, controller.text.trim()), child: Text(AppStrings.get('confirm', locale))),
+        ],
       ),
     );
+    if (code == null || code.isEmpty) return;
+    try {
+      await _repo.confirmDelivery(shipmentId, code);
+      if (mounted) _reload();
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.toString())));
+      }
+    }
   }
 
   Widget _row(String k, String v, {bool bold = false}) => Padding(

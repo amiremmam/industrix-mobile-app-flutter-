@@ -32,8 +32,62 @@ const ORDER_TRANSITIONS = {
   completed: [],
   cancelled: [],
 };
+// WHO may perform each order step. A role is derived from the caller's company,
+// not from a global role: the same user is a buyer on one order and might be a
+// supplier on another.
+const ORDER_STEP_ACTORS = {
+  preparing: ['supplier'],
+  shipped: ['supplier', 'carrier'],
+  delivered: ['buyer', 'carrier'],
+  completed: ['buyer'],
+  cancelled: ['buyer', 'supplier'],
+};
+function orderActorRoles(req, order) {
+  const mine = myCompanyIds(req.user.id);
+  const roles = [];
+  if (mine.includes(Number(order.buyer_company_id))) roles.push('buyer');
+  if (mine.includes(Number(order.supplier_company_id))) roles.push('supplier');
+  const carriers = query('SELECT carrier_company_id FROM shipments WHERE order_id = ?', [order.id])
+    .map((r) => Number(r.carrier_company_id));
+  if (carriers.some((id) => mine.includes(id))) roles.push('carrier');
+  return roles;
+}
+function assertOrderActor(req, order, status) {
+  const permitted = ORDER_STEP_ACTORS[status] || [];
+  const acting = orderActorRoles(req, order).filter((r) => permitted.includes(r));
+  if (acting.length === 0) {
+    throw forbidden(`Your company cannot move this order to "${status}" (permitted: ${permitted.join(', ') || 'nobody'})`);
+  }
+  // Committing the company to a step still needs an officer of that company;
+  // membership alone may read, not act.
+  const mine = myCompanyIds(req.user.id);
+  const officerOf = query(
+    `SELECT company_id FROM company_members WHERE user_id = ? AND role_in_company = 'owner'`,
+    [req.user.id]).map((r) => Number(r.company_id));
+  const partyOfThisOrder = [order.buyer_company_id, order.supplier_company_id,
+    ...query('SELECT carrier_company_id FROM shipments WHERE order_id = ?', [order.id]).map((r) => r.carrier_company_id)]
+    .map(Number);
+  const isOfficerOfAParty = officerOf.some((id) => partyOfThisOrder.includes(id) && mine.includes(id));
+  if (!isOfficerOfAParty) throw forbidden('Only an owner of a party company can change the order status');
+}
+
+// Shipment progress graph. `delivered` is deliberately absent: it is reachable
+// only through POST /shipments/:id/proof, which requires the OTP. Publishing
+// `delivered` through the free-form events endpoint bypassed the proof entirely.
+const SHIPMENT_TRANSITIONS = {
+  booked: ['picked_up', 'cancelled'],
+  picked_up: ['in_transit', 'cancelled'],
+  in_transit: ['out_for_delivery', 'cancelled'],
+  out_for_delivery: ['delivered', 'cancelled'],
+  delivered: [],
+  cancelled: [],
+};
+const SHIPMENT_EVENT_STATUSES = ['picked_up', 'in_transit', 'out_for_delivery', 'cancelled'];
+
 function assertTransition(kind, from, to, table) {
-  const map = kind === 'rfq' ? RFQ_TRANSITIONS : ORDER_TRANSITIONS;
+  const map = kind === 'rfq' ? RFQ_TRANSITIONS
+    : kind === 'shipment' ? SHIPMENT_TRANSITIONS
+      : ORDER_TRANSITIONS;
   const allowed = map[from] || [];
   if (!allowed.includes(to)) {
     throw conflict(`Illegal ${kind} transition: ${from} -> ${to} (allowed: ${allowed.length ? allowed.join(', ') : 'none, state is final'})`);
@@ -399,8 +453,9 @@ router.patch('/orders/:id/status', authRequired, (req, res, next) => {
     if (!before) throw notFound('Order');
     assertOrderParty(req, before);
     if (!req.roles.includes('super_admin')) {
-      // Either trading party may move the order, but only through the graph.
-      assertCompanyOfficer(req, before.buyer_company_id);
+      // Not every party may perform every step, and the previous rule (buyer
+      // owner only) wrongly blocked a supplier from preparing its own order.
+      assertOrderActor(req, before, status);
     }
     if (status !== before.status) assertTransition('order', before.status, status);
     run('UPDATE orders SET status = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?', [status, req.params.id]);
@@ -422,18 +477,41 @@ router.post('/orders/:id/shipments', authRequired, validate(shipSchema), (req, r
   try {
     const order = get('SELECT * FROM orders WHERE id = ?', [req.params.id]);
     if (!order) throw notFound('Order');
-    // Only the two trading parties (or an admin) may book a shipment.
+    // Only the two trading parties (or an admin) may book a shipment, and only an
+    // officer of one of them may commit the company to a delivery cost.
     assertParticipant(req, order.buyer_company_id, order.supplier_company_id);
+    assertCompanyOfficer(req, isParticipant(req, order.buyer_company_id) ? order.buyer_company_id : order.supplier_company_id);
     const d = req.validated;
-    const otp = String(Math.floor(100000 + Math.random() * 900000));
+
+    // A carrier id used to be stored unvalidated: any integer was accepted, so a
+    // nonexistent company produced a 500 and a *supplier* could be registered as
+    // the carrier, which then granted it the carrier's read/write rights.
+    const carrier = get('SELECT id, type, name_ar, deleted_at FROM companies WHERE id = ?', [d.carrier_company_id]);
+    if (!carrier || carrier.deleted_at) throw badRequest(`Unknown carrier company: ${d.carrier_company_id}`);
+    if (!['logistics', 'freight'].includes(carrier.type)) {
+      throw badRequest(`Company ${carrier.id} is not a carrier (type "${carrier.type}"; expected logistics or freight)`);
+    }
+    if (d.vehicle_id != null) {
+      const vehicle = get('SELECT id FROM vehicles WHERE id = ?', [d.vehicle_id]);
+      if (!vehicle) throw badRequest(`Unknown vehicle: ${d.vehicle_id}`);
+    }
+
+    // crypto.randomInt is uniform; Math.random is not suitable for a delivery code.
+    const otp = String(crypto.randomInt(100000, 1000000));
     const otpHash = crypto.createHash('sha256').update(otp).digest('hex');
     const { id } = run(`INSERT INTO shipments (order_id, carrier_company_id, vehicle_id, pickup_address, drop_address, pickup_governorate_id, drop_governorate_id, cargo, status, otp_hash)
       VALUES (?,?,?,?,?,?,?,?,?,?)`,
       [order.id, d.carrier_company_id, d.vehicle_id || null, d.pickup_address || null, d.drop_address || null, d.pickup_governorate_id || null, d.drop_governorate_id || null, d.cargo || null, 'booked', otpHash]);
     run('INSERT INTO shipment_events (shipment_id, status, created_by) VALUES (?,?,?)', [id, 'booked', req.user.id]);
     audit(req.user.id, 'shipment.create', 'shipment', id, null, d, req.ip);
-    // OTP is returned once to the buyer side (in production: via notification/SMS).
-    res.status(201).json({ data: { ...get('SELECT * FROM shipments WHERE id = ?', [id]), delivery_otp: otp } });
+    // The OTP is the *recipient's* proof of delivery, so it is returned only to
+    // the buying company. Previously any booker received it, which handed the
+    // supplier the code needed to mark its own delivery as received.
+    // In production this travels out of band (notification/SMS), never in a log.
+    const callerIsBuyer = isParticipant(req, order.buyer_company_id);
+    const payload = { ...get('SELECT * FROM shipments WHERE id = ?', [id]) };
+    if (callerIsBuyer) payload.delivery_otp = otp;
+    res.status(201).json({ data: payload });
   } catch (e) { next(e); }
 });
 router.get('/shipments', authRequired, (req, res) => {
@@ -454,10 +532,16 @@ router.get('/shipments', authRequired, (req, res) => {
 });
 router.post('/shipments/:id/events', authRequired, (req, res, next) => {
   try {
-    const { status, note } = z.object({ status: z.string().min(1), note: z.string().optional() }).parse(req.body);
+    // `status` was a free-form string, which let any party publish `delivered` and
+    // bypass the OTP proof entirely. The vocabulary is now fixed and `delivered`
+    // is not in it: that state is reachable only through POST /proof.
+    const { status, note } = z.object({
+      status: z.enum(SHIPMENT_EVENT_STATUSES), note: z.string().optional(),
+    }).parse(req.body);
     const s = get('SELECT * FROM shipments WHERE id = ?', [req.params.id]);
     if (!s) throw notFound('Shipment');
     assertShipmentParty(req, s);
+    if (status !== s.status) assertTransition('shipment', s.status, status);
     run('UPDATE shipments SET status = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?', [status, req.params.id]);
     run('INSERT INTO shipment_events (shipment_id, status, note, created_by) VALUES (?,?,?,?)', [req.params.id, status, note || null, req.user.id]);
     audit(req.user.id, 'shipment.event', 'shipment', req.params.id, { status: s.status }, { status }, req.ip);
@@ -470,11 +554,27 @@ router.post('/shipments/:id/proof', authRequired, (req, res, next) => {
     const s = get('SELECT * FROM shipments WHERE id = ?', [req.params.id]);
     if (!s) throw notFound('Shipment');
     assertShipmentParty(req, s);
+    // The code is the recipient's: only a member of the buying company (or an
+    // admin, or the carrier acting as an approved proxy) may present it.
+    if (!req.roles.includes('super_admin') && !isParticipant(req, s.order_id ? get('SELECT buyer_company_id FROM orders WHERE id = ?', [s.order_id])?.buyer_company_id : null)) {
+      throw forbidden('Only the receiving company can confirm delivery');
+    }
+    if (s.status === 'delivered') return res.json({ data: { verified: true, already: true, shipment: s } });
+    if (s.status === 'cancelled') throw conflict('A cancelled shipment cannot be confirmed as delivered');
+
     const ok = s.otp_hash === crypto.createHash('sha256').update(otp).digest('hex');
-    run('INSERT INTO delivery_proofs (shipment_id, proof_type, verified) VALUES (?,?,?)', [req.params.id, 'otp', ok ? 1 : 0]);
-    if (!ok) throw badRequest('Invalid OTP');
-    run('UPDATE shipments SET status = \'delivered\', updated_at = CURRENT_TIMESTAMP WHERE id = ?', [req.params.id]);
-    run('INSERT INTO shipment_events (shipment_id, status, created_by) VALUES (?,?,?)', [req.params.id, 'delivered', req.user.id]);
+    if (!ok) {
+      // A wrong code must not leave a durable "proof" behind, and it must be
+      // auditable: the previous code inserted verified=0 and then threw, so every
+      // failed guess wrote a row that looked like evidence.
+      audit(req.user.id, 'shipment.proof_failed', 'shipment', req.params.id, null, { otp_verified: false }, req.ip);
+      throw badRequest('Invalid OTP');
+    }
+    transaction(() => {
+      run('INSERT INTO delivery_proofs (shipment_id, proof_type, verified) VALUES (?,?,?)', [req.params.id, 'otp', 1]);
+      run('UPDATE shipments SET status = \'delivered\', updated_at = CURRENT_TIMESTAMP WHERE id = ?', [req.params.id]);
+      run('INSERT INTO shipment_events (shipment_id, status, created_by) VALUES (?,?,?)', [req.params.id, 'delivered', req.user.id]);
+    });
     audit(req.user.id, 'shipment.proof', 'shipment', req.params.id, null, { otp_verified: true }, req.ip);
     res.json({ data: { verified: true, shipment: get('SELECT * FROM shipments WHERE id = ?', [req.params.id]) } });
   } catch (e) { next(e); }
