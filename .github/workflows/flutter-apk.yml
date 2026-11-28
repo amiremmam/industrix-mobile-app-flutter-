@@ -100,7 +100,9 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: industrix-apk
-          path: mobile/artifacts/*
+          path: |
+            mobile/artifacts/*
+            mobile/apk-verify.txt
           retention-days: 30
 
       - name: Verify APK (package id, version, signing, SDK levels)
@@ -142,6 +144,11 @@ jobs:
           - industrix-armeabi-v7a.apk - older 32-bit devices
           - industrix-x86_64.apk - emulators
           - SHA256SUMS.txt - integrity checksums
+
+          Verified metadata (aapt2 badging + apksigner):
+          ```
+          $(cat apk/apk-verify.txt 2>/dev/null || echo 'see workflow summary')
+          ```
 
           Signed with the Flutter debug keystore: installable for testing, not a store build.
           EOF2
