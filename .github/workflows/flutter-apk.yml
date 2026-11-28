@@ -151,6 +151,66 @@ jobs:
             echo "Signed with the **debug** keystore — for internal testing only (not publishable)." >> "$GITHUB_STEP_SUMMARY"
           fi
 
+  signing-dry-run:
+    name: Verify release-keystore signing path
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: mobile
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - name: Generate ephemeral keystore (dry-run only)
+        run: |
+          PASS=$(openssl rand -base64 24 | tr -d '\n/+=' | cut -c1-28)
+          openssl req -x509 -newkey rsa:2048 -keyout "$RUNNER_TEMP/k.pem" -out "$RUNNER_TEMP/c.pem" \
+            -days 365 -nodes -subj "/CN=INDUSTRIX DRY RUN/O=INDUSTRIX/C=EG"
+          openssl pkcs12 -export -in "$RUNNER_TEMP/c.pem" -inkey "$RUNNER_TEMP/k.pem" \
+            -name industrix -out "$RUNNER_TEMP/dryrun.p12" -passout pass:"$PASS"
+          {
+            echo "INDUSTRIX_KEYSTORE_PATH=$RUNNER_TEMP/dryrun.p12"
+            echo "INDUSTRIX_KEYSTORE_PASSWORD=$PASS"
+            echo "INDUSTRIX_KEY_ALIAS=industrix"
+            echo "INDUSTRIX_KEY_PASSWORD=$PASS"
+          } >> "$GITHUB_ENV"
+
+      - run: flutter pub get
+
+      - name: Build signed APK
+        run: |
+          flutter build apk --release --target-platform android-arm64 \
+            --dart-define=API_BASE_URL=https://dryrun.invalid/api/v1 > build.txt 2>&1 || { tail -n 40 build.txt; exit 1; }
+          grep -a "signed with the configured INDUSTRIX keystore" build.txt && echo "::notice title=signing::Gradle selected the release signing config"
+
+      - name: Assert the APK is NOT signed with the debug key
+        run: |
+          BT=$(ls $ANDROID_HOME/build-tools | sort -V | tail -n1)
+          APK=build/app/outputs/flutter-apk/app-release.apk
+          $ANDROID_HOME/build-tools/$BT/apksigner verify --print-certs "$APK" > certs.txt 2>&1 || true
+          cat certs.txt | head -n 8
+          {
+            echo '### Dry-run signature'; echo '```'; head -n 8 certs.txt; echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          if grep -q "CN=Android Debug" certs.txt; then
+            echo "::error title=signing::APK is still debug-signed — release signing path is broken"
+            exit 1
+          fi
+          if ! grep -q "INDUSTRIX DRY RUN" certs.txt; then
+            echo "::error title=signing::Unexpected signer certificate"
+            exit 1
+          fi
+          echo "::notice title=signing::Release signing config verified (signer = INDUSTRIX DRY RUN)"
+          $ANDROID_HOME/build-tools/$BT/aapt2 dump badging "$APK" | grep -aE "^package:" | head -n 2
+
   release:
     name: Publish APK release
     needs: build
