@@ -1,0 +1,151 @@
+name: Deploy backend (Cloud Run)
+
+# Staging: automatic after CI passes on main (or manual).
+# Production: manual only, and only through the `production` GitHub Environment,
+# which must have required reviewers enabled.
+#
+# Secrets and variables are read from the selected GitHub Environment. Nothing
+# here has a usable default: a missing secret fails the job instead of silently
+# deploying an insecure revision.
+
+on:
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: 'Target environment'
+        type: choice
+        options: [staging, production]
+        default: staging
+        required: true
+  push:
+    branches: [main]
+    paths: ['backend/**', '.github/workflows/deploy-backend.yml']
+
+permissions:
+  contents: read
+  id-token: write # Workload Identity Federation — no long-lived service-account key
+
+concurrency:
+  group: deploy-${{ github.event.inputs.environment || 'staging' }}
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    name: Deploy to ${{ github.event.inputs.environment || 'staging' }}
+    runs-on: ubuntu-latest
+    # A push to main can only ever reach staging. Production requires the manual
+    # dispatch, which carries the environment protection rules.
+    environment: ${{ github.event.inputs.environment || 'staging' }}
+    env:
+      ENVIRONMENT: ${{ github.event.inputs.environment || 'staging' }}
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Refuse production from a push
+        if: ${{ github.event_name == 'push' && github.event.inputs.environment == 'production' }}
+        run: |
+          echo "::error::Production deploys must be started manually from the Actions tab."
+          exit 1
+
+      - id: auth
+        name: Authenticate to Google Cloud (Workload Identity Federation)
+        uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: ${{ secrets.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+          service_account: ${{ secrets.GCP_DEPLOY_SERVICE_ACCOUNT }}
+
+      - uses: google-github-actions/setup-gcloud@v2
+
+      - name: Resolve environment settings
+        run: |
+          set -euo pipefail
+          required=(GCP_PROJECT_ID GCP_REGION CLOUD_RUN_SERVICE DATABASE_URL JWT_SECRET CORS_ORIGIN API_PUBLIC_URL FIREBASE_PROJECT_ID STORAGE_BUCKET)
+          missing=()
+          for key in "${required[@]}"; do
+            if [ -z "${!key:-}" ]; then missing+=("$key"); fi
+          done
+          if [ ${#missing[@]} -gt 0 ]; then
+            echo "::error title=config::Missing for $ENVIRONMENT: ${missing[*]}. Set them as environment secrets/variables."
+            exit 1
+          fi
+          echo "All required $ENVIRONMENT settings are present."
+        env:
+          GCP_PROJECT_ID: ${{ vars.GCP_PROJECT_ID }}
+          GCP_REGION: ${{ vars.GCP_REGION }}
+          CLOUD_RUN_SERVICE: ${{ vars.CLOUD_RUN_SERVICE }}
+          API_PUBLIC_URL: ${{ vars.API_PUBLIC_URL }}
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          JWT_SECRET: ${{ secrets.JWT_SECRET }}
+          CORS_ORIGIN: ${{ vars.CORS_ORIGIN }}
+          FIREBASE_PROJECT_ID: ${{ vars.FIREBASE_PROJECT_ID }}
+          STORAGE_BUCKET: ${{ vars.STORAGE_BUCKET }}
+
+      - name: Build and push image
+        run: |
+          set -euo pipefail
+          IMAGE="${GCP_REGION}-docker.pkg.dev/${GCP_PROJECT_ID}/industrix/api:${GITHUB_SHA::12}"
+          gcloud auth configure-docker "${GCP_REGION}-docker.pkg.dev" --quiet
+          docker build -f backend/Dockerfile -t "$IMAGE" .
+          docker push "$IMAGE"
+          echo "IMAGE=$IMAGE" >> "$GITHUB_ENV"
+        env:
+          GCP_PROJECT_ID: ${{ vars.GCP_PROJECT_ID }}
+          GCP_REGION: ${{ vars.GCP_REGION }}
+
+      - name: Run database migrations (Cloud Run Job)
+        run: |
+          set -euo pipefail
+          # Migrations run as a one-shot job BEFORE the new revision takes
+          # traffic. If this fails, the deploy stops and the old revision keeps
+          # serving.
+          gcloud run jobs deploy industrix-migrate-${ENVIRONMENT} \
+            --image "$IMAGE" \
+            --region "$GCP_REGION" \
+            --command node \
+            --args backend/db/migrate.js \
+            --set-secrets DATABASE_URL=DATABASE_URL:latest \
+            --set-env-vars NODE_ENV=production,LOG_LEVEL=info \
+            --max-retries 0 \
+            --quiet
+          gcloud run jobs execute industrix-migrate-${ENVIRONMENT} \
+            --region "$GCP_REGION" --wait --quiet
+        env:
+          GCP_REGION: ${{ vars.GCP_REGION }}
+
+      - name: Deploy revision
+        run: |
+          set -euo pipefail
+          gcloud run deploy "$CLOUD_RUN_SERVICE" \
+            --image "$IMAGE" \
+            --region "$GCP_REGION" \
+            --platform managed \
+            --allow-unauthenticated \
+            --port 8080 \
+            --memory 512Mi \
+            --cpu 1 \
+            --min-instances 0 \
+            --max-instances 10 \
+            --timeout 60 \
+            --set-env-vars "NODE_ENV=production,LOG_LEVEL=info,AUTH_MODE=firebase,STORAGE_DRIVER=supabase,GCP_PROJECT_ID=$GCP_PROJECT_ID" \
+            --set-secrets "DATABASE_URL=DATABASE_URL:latest,JWT_SECRET=JWT_SECRET:latest,CORS_ORIGIN=CORS_ORIGIN:latest,API_PUBLIC_URL=API_PUBLIC_URL:latest,FIREBASE_PROJECT_ID=FIREBASE_PROJECT_ID:latest,STORAGE_BUCKET=STORAGE_BUCKET:latest,SUPABASE_URL=SUPABASE_URL:latest,SUPABASE_SERVICE_ROLE_KEY=SUPABASE_SERVICE_ROLE_KEY:latest" \
+            --quiet
+        env:
+          GCP_PROJECT_ID: ${{ vars.GCP_PROJECT_ID }}
+          GCP_REGION: ${{ vars.GCP_REGION }}
+          CLOUD_RUN_SERVICE: ${{ vars.CLOUD_RUN_SERVICE }}
+
+      - name: Smoke test the deployed revision
+        run: |
+          set -euo pipefail
+          URL=$(gcloud run services describe "$CLOUD_RUN_SERVICE" --region "$GCP_REGION" --format 'value(status.url)')
+          echo "Service URL: $URL"
+          for i in $(seq 1 20); do
+            if curl -fsS "$URL/api/v1/ready" > ready.json; then break; fi
+            sleep 6
+          done
+          cat ready.json
+          grep -q '"status":"ready"' ready.json || { echo "::error::readiness failed"; exit 1; }
+          curl -fsS "$URL/api/v1/health" | tee health.json
+        env:
+          GCP_REGION: ${{ vars.GCP_REGION }}
+          CLOUD_RUN_SERVICE: ${{ vars.CLOUD_RUN_SERVICE }}

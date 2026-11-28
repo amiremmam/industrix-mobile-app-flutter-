@@ -3,6 +3,11 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 /// Secure persistence for credentials and runtime configuration.
 ///
+/// Only secrets (the backend access token and the rotating refresh token) are
+/// written here; both live in the platform keystore. Non-secret preferences
+/// (theme, language) stay in SharedPreferences and are read through a separate
+/// path, so a keystore failure never traps the UI in a loading state.
+///
 /// Tokens live in the platform keystore (Android Keystore / iOS Keychain) via
 /// `flutter_secure_storage` — never in plain SharedPreferences. A one-time
 /// migration moves any legacy plaintext values and deletes them.

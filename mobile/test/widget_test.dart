@@ -1,51 +1,150 @@
 import 'dart:convert';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:industrix/app.dart';
 import 'package:industrix/core/api/api_client.dart';
-import 'package:industrix/core/storage/token_store.dart';
 import 'package:industrix/core/api/repositories.dart';
+import 'package:industrix/core/auth/auth_repository.dart';
+import 'package:industrix/core/storage/token_store.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-/// Mocked API — widget tests never touch a real network or database.
+/// Widget tests never touch Firebase or a real network: a fake auth gateway and
+/// a mocked HTTP client stand in for both.
 const _json = {'content-type': 'application/json; charset=utf-8'};
 
-MockClient _mock({int loginStatus = 200}) {
+MockClient _mock({int loginStatus = 200, bool healthy = true}) {
   return MockClient((req) async {
     final path = req.url.path;
+    if (path.endsWith('/health')) {
+      return healthy
+          ? http.Response(jsonEncode({'data': {'status': 'ok'}}), 200, headers: _json)
+          : http.Response('', 503);
+    }
     if (path.endsWith('/auth/login')) {
       if (loginStatus != 200) {
-        return http.Response(jsonEncode({'error': {'code': 'UNAUTHORIZED', 'message': 'Invalid credentials'}}), 401, headers: _json);
+        return http.Response(
+            jsonEncode({
+              'error': {'code': 'UNAUTHORIZED', 'message': 'Invalid credentials'}
+            }),
+            401,
+            headers: _json);
       }
-      return http.Response(jsonEncode({
-        'data': {
-          'user': {'id': 1, 'full_name': 'Tester', 'email': 't@x.local'},
-          'accessToken': 'access',
-          'refreshToken': 'refresh',
-        }
-      }), 200, headers: _json);
+      return http.Response(
+          jsonEncode({
+            'data': {
+              'user': {'id': 1, 'full_name': 'Tester', 'email': 't@x.local'},
+              'accessToken': 'access',
+              'refreshToken': 'refresh',
+            }
+          }),
+          200,
+          headers: _json);
     }
     if (path.endsWith('/me')) {
-      return http.Response(jsonEncode({
-        'data': {'id': 1, 'full_name': 'Tester', 'email': 't@x.local', 'roles': ['buyer'], 'companies': []}
-      }), 200, headers: _json);
+      return http.Response(
+          jsonEncode({
+            'data': {
+              'id': 1,
+              'full_name': 'Tester',
+              'email': 't@x.local',
+              'roles': ['buyer'],
+              'companies': []
+            }
+          }),
+          200,
+          headers: _json);
     }
     if (path.endsWith('/products')) {
-      return http.Response(jsonEncode({
-        'data': [
-          {'id': 1, 'sku': 'IND-1', 'name_ar': 'مضخة', 'name_en': 'Pump'},
-          {'id': 2, 'sku': 'IND-2', 'name_ar': 'محرك', 'name_en': 'Motor'},
-        ],
-        'page': 1, 'limit': 20, 'total': 2
-      }), 200, headers: _json);
+      return http.Response(
+          jsonEncode({
+            'data': [
+              {'id': 1, 'sku': 'IND-1', 'name_ar': 'مضخة', 'name_en': 'Pump'},
+              {'id': 2, 'sku': 'IND-2', 'name_ar': 'محرك', 'name_en': 'Motor'},
+            ],
+            'page': 1,
+            'limit': 20,
+            'total': 2
+          }),
+          200,
+          headers: _json);
     }
     if (path.endsWith('/rfqs') || path.endsWith('/orders') || path.endsWith('/companies')) {
-      return http.Response(jsonEncode({'data': [], 'page': 1, 'limit': 20, 'total': 0}), 200, headers: _json);
+      return http.Response(
+          jsonEncode({'data': [], 'page': 1, 'limit': 20, 'total': 0}), 200,
+          headers: _json);
     }
     return http.Response(jsonEncode({'data': {}}), 200, headers: _json);
   });
+}
+
+/// Deterministic stand-in for Firebase.
+class FakeAuthGateway implements AuthGateway {
+  FakeAuthGateway({
+    this.session,
+    this.signInFailure,
+    this.restoreFailure,
+  });
+
+  AuthSession? session;
+  AuthException? signInFailure;
+  AuthException? restoreFailure;
+  int signInCalls = 0;
+  int signOutCalls = 0;
+
+  static AuthSession sample({
+    String state = 'pending_verification',
+    List<String> missing = const [],
+  }) =>
+      AuthSession(
+        userId: 7,
+        fullName: 'مستخدم تجريبي',
+        email: 'user@industrix.local',
+        accessToken: 'backend-access-token',
+        accountType: 'factory',
+        accountState: state,
+        roles: const ['factory'],
+        verified: false,
+        missing: missing,
+      );
+
+  @override
+  Future<AuthSession?> restore() async {
+    if (restoreFailure != null) throw restoreFailure!;
+    return session;
+  }
+
+  @override
+  Future<AuthSession> signIn({required String email, required String password}) async {
+    signInCalls++;
+    if (signInFailure != null) throw signInFailure!;
+    return session ?? sample();
+  }
+
+  @override
+  Future<void> signOut() async {
+    signOutCalls++;
+    session = null;
+  }
+
+  @override
+  Future<void> signUp({
+    required String email,
+    required String password,
+    required String fullName,
+    required String accountType,
+  }) async {}
+
+  @override
+  Future<AuthSession> completeSignUp() async => session ?? sample(state: 'profile_incomplete');
+
+  @override
+  Future<void> sendPasswordReset(String email) async {}
+
+  @override
+  Future<void> resendVerificationEmail() async {}
 }
 
 List<String> _visibleTexts(WidgetTester tester) => tester
@@ -57,47 +156,95 @@ List<String> _visibleTexts(WidgetTester tester) => tester
 void main() {
   setUp(() => SharedPreferences.setMockInitialValues({}));
 
-  testWidgets('shows login screen when no token is stored', (tester) async {
-    await tester.pumpWidget(IndustrixApp(api: ApiClient(client: _mock(), store: MemoryTokenStore())));
+  testWidgets('no stored session shows the Firebase email/password sign-in form',
+      (tester) async {
+    await tester.pumpWidget(IndustrixApp(
+      api: ApiClient(client: _mock(), store: MemoryTokenStore()),
+      auth: FakeAuthGateway(),
+    ));
     await tester.pumpAndSettle();
     expect(find.byType(TextFormField), findsNWidgets(2));
-    expect(find.text('INDUSTRIX'), findsNothing); // app bar only appears when signed in
+    expect(find.text('تسجيل الدخول'), findsWidgets);
+    expect(find.text('نسيت كلمة المرور؟'), findsOneWidget);
   });
 
-  testWidgets('successful login reveals catalog with API data', (tester) async {
-    await tester.pumpWidget(IndustrixApp(api: ApiClient(client: _mock(), store: MemoryTokenStore())));
-    await tester.pumpAndSettle();
-    await tester.enterText(find.byType(TextFormField).first, 'factory@demo.local');
-    await tester.enterText(find.byType(TextFormField).last, 'Factory123!');
-    await tester.tap(find.byType(ElevatedButton));
-    await tester.pumpAndSettle();
-    // Signed-in shell: 4 destinations + product list from the API
-    expect(find.byType(NavigationBar), findsOneWidget);
-    expect(find.text('مضخة'), findsOneWidget, reason: 'visible: ${_visibleTexts(tester)}');
-    expect(find.text('محرك'), findsOneWidget, reason: 'visible: ${_visibleTexts(tester)}');
-  });
-
-  testWidgets('invalid credentials keep the user on the login screen', (tester) async {
-    await tester.pumpWidget(IndustrixApp(api: ApiClient(client: _mock(loginStatus: 401), store: MemoryTokenStore())));
-    await tester.pumpAndSettle();
-    await tester.enterText(find.byType(TextFormField).first, 'bad@x.local');
-    await tester.enterText(find.byType(TextFormField).last, 'WrongPass1');
-    await tester.tap(find.byType(ElevatedButton));
-    await tester.pumpAndSettle();
-    expect(find.byType(NavigationBar), findsNothing);
-    expect(find.text('بيانات الدخول غير صحيحة'), findsOneWidget);
-  });
-
-  testWidgets('Stored token skips login and shows the shell', (tester) async {
+  testWidgets('an unreachable backend explains the cause and offers retry instead of an empty screen',
+      (tester) async {
     await tester.pumpWidget(IndustrixApp(
-      api: ApiClient(
-        client: _mock(),
-        store: MemoryTokenStore({'ix_token': 'access', 'ix_refresh': 'refresh'}),
-      ),
+      api: ApiClient(client: _mock(healthy: false), store: MemoryTokenStore()),
+      auth: FakeAuthGateway(),
+    ));
+    await tester.pumpAndSettle();
+    expect(find.text('لا يمكن الوصول إلى الخادم'), findsOneWidget);
+    final texts = _visibleTexts(tester).join(' | ');
+    expect(texts.contains('/api/v1'), isTrue, reason: 'the attempted URL must be shown: $texts');
+    expect(find.text('إعادة المحاولة'), findsOneWidget);
+    expect(find.byType(NavigationBar), findsNothing);
+  });
+
+  testWidgets('a restored session goes straight to the signed-in shell', (tester) async {
+    await tester.pumpWidget(IndustrixApp(
+      api: ApiClient(client: _mock(), store: MemoryTokenStore()),
+      auth: FakeAuthGateway(session: FakeAuthGateway.sample()),
     ));
     await tester.pumpAndSettle();
     expect(find.byType(NavigationBar), findsOneWidget);
     expect(find.text('مضخة'), findsOneWidget, reason: 'visible: ${_visibleTexts(tester)}');
+  });
+
+  testWidgets('an incomplete account is routed to progressive onboarding', (tester) async {
+    final auth = FakeAuthGateway(
+      session: FakeAuthGateway.sample(state: 'profile_incomplete', missing: const ['company']),
+    );
+    await tester.pumpWidget(IndustrixApp(
+      api: ApiClient(client: _mock(), store: MemoryTokenStore()),
+      auth: auth,
+    ));
+    await tester.pumpAndSettle();
+    expect(find.text('إكمال الملف'), findsOneWidget);
+    // Onboarding is skippable: the account can browse while incomplete.
+    expect(find.text('الدخول إلى التطبيق الآن'), findsOneWidget);
+    await tester.tap(find.text('الدخول إلى التطبيق الآن'));
+    await tester.pumpAndSettle();
+    expect(find.byType(NavigationBar), findsOneWidget);
+  });
+
+  testWidgets('sign-in failure keeps the user on the form with a clear message', (tester) async {
+    final auth = FakeAuthGateway(
+      signInFailure: AuthException(
+        AuthFailure.invalidCredentials,
+        'Email or password is incorrect.',
+      ),
+    );
+    await tester.pumpWidget(IndustrixApp(
+      api: ApiClient(client: _mock(), store: MemoryTokenStore()),
+      auth: auth,
+    ));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextFormField).first, 'bad@x.local');
+    await tester.enterText(find.byType(TextFormField).last, 'WrongPass1');
+    await tester.tap(find.widgetWithText(FilledButton, 'تسجيل الدخول'));
+    await tester.pumpAndSettle();
+    expect(auth.signInCalls, 1);
+    expect(find.byType(NavigationBar), findsNothing);
+    expect(find.text('Email or password is incorrect.'), findsOneWidget);
+  });
+
+  testWidgets('a build without Firebase configuration says so instead of failing silently',
+      (tester) async {
+    final auth = FakeAuthGateway(
+      restoreFailure: AuthException(
+        AuthFailure.notConfigured,
+        'Firebase is not configured for this build.',
+      ),
+    );
+    await tester.pumpWidget(IndustrixApp(
+      api: ApiClient(client: _mock(), store: MemoryTokenStore()),
+      auth: auth,
+    ));
+    await tester.pumpAndSettle();
+    expect(find.text('Firebase is not configured for this build.'), findsOneWidget);
+    expect(find.byType(TextFormField), findsNWidgets(2));
   });
 
   test('Paged parses list envelopes and tolerates partial payloads', () {

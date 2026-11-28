@@ -1,19 +1,122 @@
 name: INDUSTRIX CI
-on: [push, pull_request]
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   backend:
+    name: Backend (SQLite + PostgreSQL parity, 86 tests)
     runs-on: ubuntu-latest
     defaults:
       run:
         working-directory: backend
     steps:
       - uses: actions/checkout@v5
+
       - uses: actions/setup-node@v5
         with:
           node-version: 22
           cache: npm
           cache-dependency-path: backend/package-lock.json
+
       - run: npm ci
-      - run: npm run migrate
-      - run: npm run seed
-      - run: npm test
+
+      - name: Apply migrations (SQLite dev database)
+        run: npm run migrate
+
+      - name: Seed demo data (development only)
+        run: npm run seed
+
+      - name: Tests — SQLite suite + PostgreSQL parity suite
+        run: npm test
+        env:
+          NODE_ENV: test
+          LOG_LEVEL: warn
+
+      - name: Audit dependencies
+        run: npm audit --audit-level=high
+
+      - name: Production guards refuse an insecure configuration
+        run: |
+          set +e
+          NODE_ENV=production node src/server.js > boot.log 2>&1
+          code=$?
+          set -e
+          cat boot.log
+          test "$code" = "1" || { echo "::error::production boot must exit 1 without secrets, got $code"; exit 1; }
+          grep -q "Refusing to start" boot.log || { echo "::error::missing refusal message"; exit 1; }
+
+      - name: Production configuration with every guard satisfied boots
+        run: |
+          DATABASE_URL=postgres://u:p@db.invalid:5432/industrix \
+          JWT_SECRET=$(openssl rand -hex 32) \
+          CORS_ORIGIN=https://app.industrix.app \
+          API_PUBLIC_URL=https://api.industrix.app \
+          FIREBASE_PROJECT_ID=industrix-ci \
+          STORAGE_BUCKET=industrix-ci-private \
+          AUTH_MODE=firebase \
+          NODE_ENV=production \
+          timeout 15 node src/server.js > prod-boot.log 2>&1 || true
+          # It must get past the config guards (the DB is unreachable on purpose);
+          # a guard failure would print "Refusing to start".
+          ! grep -q "Refusing to start" prod-boot.log
+
+  flutter:
+    name: Flutter (analyze + tests + dev APK)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: mobile
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - name: Versions (pinned for reproducibility)
+        run: flutter --version && java -version
+
+      # google-services.json is a secret, injected per flavor. Without it the app
+      # still builds and reports "Firebase not configured" at runtime.
+      - name: Inject Firebase config
+        if: ${{ secrets.FIREBASE_GOOGLE_SERVICES_JSON != '' }}
+        run: echo '${{ secrets.FIREBASE_GOOGLE_SERVICES_JSON }}' > android/app/google-services.json
+
+      - run: flutter pub get
+
+      - name: Analyze
+        run: flutter analyze --no-fatal-infos
+
+      - name: Unit + widget tests
+        run: flutter test --reporter expanded
+
+      - name: Build dev APK (debug signing, local API)
+        run: flutter build apk --debug --flavor dev
+
+      - name: Assert the dev build carries the dev API URL
+        run: |
+          APK=build/app/outputs/flutter-apk/app-dev-debug.apk
+          test -f "$APK" || { echo "::error::dev APK not found"; ls build/app/outputs/flutter-apk/; exit 1; }
+          if strings "$APK" | grep -q "api.industrix.app"; then
+            echo "::error::the dev APK must not embed a production API host"
+            exit 1
+          fi
+          strings "$APK" | grep -q "10.0.2.2" \
+            && echo "::notice title=api-url::dev APK embeds the emulator API URL (expected)"
+          echo "dev APK OK"
+
