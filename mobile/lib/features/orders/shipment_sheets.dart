@@ -119,12 +119,18 @@ class _BookCarrierSheetState extends State<BookCarrierSheet> {
                   }
                   return Column(children: [
                     for (final c in carriers)
-                      RadioListTile<int>(
-                        value: c['id'] as int,
-                        groupValue: _selected,
-                        onChanged: _busy ? null : (v) => setState(() => _selected = v),
+                      // A ListTile with an explicit selected state rather than
+                      // RadioListTile: `groupValue`/`onChanged` on Radio are
+                      // deprecated on current Flutter stable, and new code should
+                      // not adopt an API that is on its way out.
+                      ListTile(
+                        selected: _selected == c['id'],
+                        leading: Icon(_selected == c['id']
+                            ? Icons.radio_button_checked
+                            : Icons.radio_button_unchecked),
                         title: Text((c['name_ar'] ?? c['name_en'] ?? '#${c['id']}').toString()),
                         subtitle: Text((c['type'] ?? '').toString()),
+                        onTap: _busy ? null : () => setState(() => _selected = c['id'] as int),
                       ),
                   ]);
                 },
