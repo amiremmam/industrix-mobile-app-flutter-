@@ -16,7 +16,7 @@ class LoginScreen extends StatefulWidget {
 class _LoginScreenState extends State<LoginScreen> {
   final _identifier = TextEditingController();
   final _password = TextEditingController();
-  final _store = SecureTokenStore();
+  TokenStore get _store => widget.api.store;
   final _formKey = GlobalKey<FormState>();
   bool _busy = false;
   String? _error;
