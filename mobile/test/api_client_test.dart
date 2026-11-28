@@ -1,5 +1,4 @@
 import 'dart:convert';
-import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -34,7 +33,7 @@ void main() {
     final api = ApiClient(
       store: MemoryTokenStore({'ix_token': 'jwt-123', 'ix_api_base': 'https://s.test'}),
       client: MockClient((req) async {
-        seen = req as http.Request;
+        seen = req;
         return http.Response(jsonEncode({'data': {'ok': true}}), 200, headers: _json);
       }),
     );

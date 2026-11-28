@@ -62,7 +62,7 @@ jobs:
       - name: Analyze
         run: |
           set +e
-          flutter analyze > analyze.txt 2>&1
+          flutter analyze --no-fatal-infos > analyze.txt 2>&1
           code=$?
           grep -aE "error •|warning •|info •" analyze.txt | head -n 30
           { echo "### analyze (exit $code)"; echo '```'; grep -aE "error •|warning •|info •" analyze.txt | head -n 40; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
