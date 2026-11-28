@@ -2,10 +2,28 @@
 
 **Last updated:** 2026-11-28 (eighth pass: history rewritten and purged, CI re-proven green on the new history)
 **Branch of record:** `arena/0ea29feb-industrix-mobile-app-flutter`
-**Commit of record:** `1100465` on the branch, `662d440` on `main`
-**CI evidence of record:** run **`46152691147`** at `1100465` — **all four jobs green
-on the rewritten history** (Docker build/boot/fail-closed, Flutter analyze+tests+APK,
-SQLite/PostgreSQL parity, real PostgreSQL 16 with rollback + restore drill).
+**Commit of record:** `0b6fdde` on the branch, `662d440` on `main`
+**CI evidence of record:** run **`46199297951`** at `0b6fdde` — **all four jobs green**
+(Docker build/boot/fail-closed, Flutter analyze+tests+APK, SQLite/PostgreSQL parity,
+real PostgreSQL 16 with rollback + restore drill). Tests 139/139 SQLite, 52/52 PG,
+zero skips.
+
+**Pre-launch security review — findings fixed on 2026-11-28 (8th pass).**
+
+| # | Finding | Status |
+|---|---|---|
+| F-1 | No RLS; Supabase exposes `public` to `anon`/`authenticated` by default | **artefact ready, owner must apply** — `backend/db/hardening/supabase-lockdown.sql` + `backend/scripts/harden-supabase.js` (probes the live REST API with the public anon key and exits non-zero if anything is readable) |
+| F-2 | CSP blocked the Firebase Web SDK → web/admin sign-in dead in production | **fixed** — `app.js` CSP + `web/app.js` inline handlers; pinned by `backend/test/csp.test.js` |
+| F-3 | `.env` was absent from `.gitignore` | **fixed** — `.env`, `.env.*`, `*.env`, per-app paths; `!.env.example` kept |
+| F-4 | `refs/pull/1/head` still serves the old `industrix.db` | **open, not fixable from this session** |
+| F-6 | `POST /devices` moved a push token to any caller | **fixed** — 409 unless the caller owns it or the owner released it |
+| F-7 | A failed audit write was swallowed by `console.error` | **fixed** — `audit.write_failed` structured log line |
+| F-5, F-8, F-9, F-10 | per-process rate-limit store, OTP has no attempt counter, 4 major versions behind, LIKE full scans | **open** (documented) |
+
+RLS deliberately does **not** live in a migration: the runner executes every file
+against SQLite and PGlite in CI, where the `anon` role does not exist, so a
+migration would fail every run. `backend/test/hardening.test.js` enforces that the
+lockdown file keeps covering the schema instead.
 **History was rewritten on 2026-11-28** to purge `industrix.db` from every commit
 (`git-filter-repo`). **All commits before this line have different hashes**; the
 CI runs named later in this file refer to the old ids — the run above supersedes them.
