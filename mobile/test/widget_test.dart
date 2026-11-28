@@ -257,4 +257,72 @@ void main() {
     expect(empty.items, isEmpty);
     expect(empty.total, 0);
   });
+
+  testWidgets('a stored session survives an unreachable backend (connection lost, not signed out)',
+      (tester) async {
+    // Regression: the gate used to probe first and return early, so a user with a
+    // valid session was sent back to sign-in whenever the network was down.
+    await tester.pumpWidget(IndustrixApp(
+      api: ApiClient(client: _mock(healthy: false), store: MemoryTokenStore()),
+      auth: FakeAuthGateway(session: FakeAuthGateway.sample()),
+    ));
+    await tester.pumpAndSettle();
+    expect(find.byType(NavigationBar), findsOneWidget,
+        reason: 'the signed-in shell is reachable without the server: ${_visibleTexts(tester)}');
+    expect(find.text('لا يمكن الوصول إلى الخادم'), findsNothing);
+    expect(find.byType(TextFormField), findsNothing, reason: 'and the sign-in form is not shown');
+  });
+
+  testWidgets('an unreachable backend is reported only when there is no session to restore',
+      (tester) async {
+    await tester.pumpWidget(IndustrixApp(
+      api: ApiClient(client: _mock(healthy: false), store: MemoryTokenStore()),
+      auth: FakeAuthGateway(),
+    ));
+    await tester.pumpAndSettle();
+    expect(find.text('لا يمكن الوصول إلى الخادم'), findsOneWidget);
+  });
+
+  testWidgets('onboarding seeds the business type from the account, not a hardcoded supplier',
+      (tester) async {
+    // A factory account that continues onboarding must not be filed as a supplier.
+    final auth = FakeAuthGateway(
+      session: FakeAuthGateway.sample(state: 'profile_incomplete', missing: const ['company']),
+    );
+    await tester.pumpWidget(IndustrixApp(
+      api: ApiClient(client: _mock(), store: MemoryTokenStore()),
+      auth: auth,
+    ));
+    await tester.pumpAndSettle();
+    expect(find.text('إكمال الملف'), findsWidgets);
+    // The dropdown displays the selected label; 'مصنع' (factory) must be shown,
+    // and 'مورد' (supplier) must not be the selection.
+    expect(find.text('مصنع'), findsWidgets, reason: 'visible: ${_visibleTexts(tester)}');
+  });
+
+  testWidgets('the profile error card offers a retry action', (tester) async {
+    // Force /me to fail while everything else works.
+    final failingMe = MockClient((req) async {
+      if (req.url.path.endsWith('/me')) {
+        return http.Response(
+            jsonEncode({'error': {'code': 'INTERNAL', 'message': 'boom'}}), 500,
+            headers: _json);
+      }
+      if (req.url.path.endsWith('/health')) {
+        return http.Response(jsonEncode({'data': {'status': 'ok'}}), 200, headers: _json);
+      }
+      return http.Response(jsonEncode({'data': [], 'page': 1, 'limit': 20, 'total': 0}), 200,
+          headers: _json);
+    });
+    await tester.pumpWidget(IndustrixApp(
+      api: ApiClient(client: failingMe, store: MemoryTokenStore()),
+      auth: FakeAuthGateway(session: FakeAuthGateway.sample()),
+    ));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byIcon(Icons.person_outline));
+    await tester.pumpAndSettle();
+    expect(find.text('إعادة المحاولة'), findsWidgets,
+        reason: 'the failed profile load must be recoverable: ${_visibleTexts(tester)}');
+  });
+
 }

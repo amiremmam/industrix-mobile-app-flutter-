@@ -6,8 +6,13 @@ import '../../core/theme/app_theme.dart';
 import '../../core/util/formatting.dart';
 
 class RfqScreen extends StatefulWidget {
-  const RfqScreen({super.key, this.api});
+  const RfqScreen({super.key, this.api, this.accountType});
   final ApiClient? api;
+
+  /// The signed-in account type (`buyer`, `factory`, `supplier`, ...). Used only
+  /// to decide whether to *offer* the award action; the server decides whether it
+  /// is allowed, and refuses otherwise.
+  final String? accountType;
   @override
   State<RfqScreen> createState() => _RfqScreenState();
 }
@@ -176,6 +181,18 @@ class _RfqScreenState extends State<RfqScreen> {
                         Text('${AppStrings.get('delivery', locale)}: ${m['delivery_days'] ?? '-'} '
                             '${AppStrings.get('days', locale)}',
                             style: Theme.of(ctx).textTheme.bodySmall),
+                        // Awarding used to be impossible from the app: the RFQ
+                        // sheet stopped at "compare". The buyer can now accept a
+                        // quote and the server creates the order.
+                        if (m['status'] == 'submitted' && _canAward)
+                          Align(
+                            alignment: AlignmentDirectional.centerEnd,
+                            child: TextButton.icon(
+                              icon: const Icon(Icons.check_circle_outline, size: 18),
+                              label: Text(AppStrings.get('acceptQuote', locale)),
+                              onPressed: () => _acceptQuote(ctx, m['id'] as int, m['grand_total']),
+                            ),
+                          ),
                       ]),
                     ),
                   );
@@ -184,6 +201,46 @@ class _RfqScreenState extends State<RfqScreen> {
             );
           },
         ),
+      );
+    } catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.toString())));
+    }
+  }
+
+  /// True when this device's session belongs to the RFQ's buying company.
+  /// The server re-checks it; this only decides whether to show the button.
+  bool get _canAward {
+    final role = widget.accountType;
+    // A carrier or a pure service account is not a buyer; hide the action rather
+    // than let the user press a button that the server will always refuse.
+    // Unknown (null) keeps it visible: the server is the authority either way.
+    if (role == null) return true;
+    return const {'buyer', 'factory', 'supplier', 'distributor', 'importer', 'trader'}
+        .contains(role);
+  }
+
+  Future<void> _acceptQuote(BuildContext ctx, int quoteId, Object? amount) async {
+    final locale = Localizations.localeOf(ctx);
+    final confirmed = await showDialog<bool>(
+      context: ctx,
+      builder: (d) => AlertDialog(
+        title: Text(AppStrings.get('acceptQuote', locale)),
+        content: Text('${AppStrings.get('acceptQuoteConfirm', locale)}\n'
+            '${money(amount, 'EGP')}'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(d, false), child: Text(AppStrings.get('cancel', locale))),
+          ElevatedButton(onPressed: () => Navigator.pop(d, true), child: Text(AppStrings.get('confirm', locale))),
+        ],
+      ),
+    );
+    if (confirmed != true) return;
+    try {
+      await _repo.acceptQuote(quoteId);
+      if (!mounted) return;
+      Navigator.of(ctx).pop();
+      _reload();
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(AppStrings.get('orderCreated', locale))),
       );
     } catch (e) {
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.toString())));

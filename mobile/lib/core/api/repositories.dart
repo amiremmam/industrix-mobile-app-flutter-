@@ -82,6 +82,15 @@ class TradingRepository {
   Future<Map<String, dynamic>> createRfq(Map<String, dynamic> body) async =>
       (await _api.post('/rfqs', body)) as Map<String, dynamic>;
 
+  /// The buyer's comparison view for an RFQ (parties only, server-enforced).
+  Future<Map<String, dynamic>> compare(int rfqId) async =>
+      (await _api.get('/rfqs/$rfqId/compare')) as Map<String, dynamic>;
+
+  /// Award an RFQ by accepting one quote. The server creates the order and
+  /// refuses a second award; the client cannot bypass that.
+  Future<Map<String, dynamic>> acceptQuote(int quoteId) async =>
+      (await _api.post('/quotes/$quoteId/accept', {})) as Map<String, dynamic>;
+
   Future<Paged> notifications() async => Paged.from(await _api.getEnvelope('/notifications?limit=50'));
 
   Future<void> markNotificationsRead() async => _api.patch('/notifications/read-all', {});

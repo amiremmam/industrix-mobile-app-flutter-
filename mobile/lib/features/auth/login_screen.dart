@@ -305,7 +305,11 @@ class _ServerHintSheetState extends State<_ServerHintSheet> {
     _probe();
   }
 
+  /// Runs a real request. It used to be called only from initState, while the
+  /// "Check again" button merely set `_checking = true` — so pressing it showed a
+  /// spinner forever and never re-tested anything.
   Future<void> _probe() async {
+    if (mounted) setState(() { _checking = true; _status = null; });
     final api = ApiClient();
     final base = await api.resolveBaseUrl();
     final ok = await api.ping();
@@ -353,7 +357,7 @@ class _ServerHintSheetState extends State<_ServerHintSheet> {
           Row(
             children: [
               TextButton(
-                onPressed: () => setState(() { _checking = true; }),
+                onPressed: _checking ? null : _probe,
                 child: Text(isArabic ? 'إعادة الفحص' : 'Check again'),
               ),
               const Spacer(),

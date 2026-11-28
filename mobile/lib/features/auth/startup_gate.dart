@@ -63,6 +63,56 @@ class _StartupGateState extends State<StartupGate> {
       _cause = null;
     });
 
+    // Restore the session BEFORE probing the network. The previous order probed
+    // first and returned early when the probe failed, which discarded a perfectly
+    // valid stored session: a user who lost connection was sent back to sign-in
+    // instead of the app they were already signed in to.
+    // A probe failure is now only fatal when there is no session to restore.
+    if (_firebaseUnavailable) {
+      await _probeOrContinue(hasSession: false);
+      return;
+    }
+    AuthSession? restored;
+    try {
+      restored = await widget.auth.restore();
+      if (!mounted) return;
+    } on AuthException catch (e) {
+      // The identity is gone or invalid: clear the message and fall through to
+      // sign-in, but only after reporting what happened.
+      if (!mounted) return;
+      setState(() {
+        _phase = _Phase.login;
+        _cause = e.message;
+      });
+      return;
+    } catch (_) {
+      if (!mounted) return;
+      // Firebase not configured in this build (missing google-services.json).
+      _firebaseMissing = true;
+      setState(() {
+        _phase = _Phase.login;
+        _cause = widget.firebaseIssue ??
+            _t(
+              'هذا الإصدار لا يحتوي على إعداد Firebase، لذلك لا يمكن تسجيل الدخول. أبلغ فريق التطوير.',
+              'This build has no Firebase configuration, so sign-in is unavailable. Report it to the app team.',
+            );
+      });
+      return;
+    }
+
+    if (restored != null) {
+      // A stored session is worth more than a passing probe. Enter the app; the
+      // screens carry their own loading/error/retry states for a dead network.
+      _route(restored);
+      return;
+    }
+
+    await _probeOrContinue(hasSession: false);
+  }
+
+  /// Probe the backend. With no session this decides between sign-in and the
+  /// unreachable screen; the cause is always shown with the address we tried.
+  Future<void> _probeOrContinue({required bool hasSession}) async {
     final reachable = await widget.api.ping();
     if (!mounted) return;
     if (!reachable) {
@@ -87,33 +137,6 @@ class _StartupGateState extends State<StartupGate> {
       return;
     }
 
-    try {
-      final session = await widget.auth.restore();
-      if (!mounted) return;
-      if (session == null) {
-        setState(() => _phase = _Phase.login);
-        return;
-      }
-      _route(session);
-    } on AuthException catch (e) {
-      if (!mounted) return;
-      setState(() {
-        _phase = _Phase.login;
-        _cause = e.message;
-      });
-    } catch (e) {
-      if (!mounted) return;
-      // Firebase not configured in this build (missing google-services.json).
-      _firebaseMissing = true;
-      setState(() {
-        _phase = _Phase.login;
-        _cause = widget.firebaseIssue ??
-            _t(
-              'هذا الإصدار لا يحتوي على إعداد Firebase، لذلك لا يمكن تسجيل الدخول. أبلغ فريق التطوير.',
-              'This build has no Firebase configuration, so sign-in is unavailable. Report it to the app team.',
-            );
-      });
-    }
   }
 
   void _route(AuthSession session) {

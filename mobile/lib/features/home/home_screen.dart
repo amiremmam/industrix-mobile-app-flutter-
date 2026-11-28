@@ -17,11 +17,16 @@ class HomeScreen extends StatefulWidget {
     required this.onLocaleChanged,
     this.api,
     this.onSignOut,
+    this.accountType,
   });
   final ValueChanged<ThemeMode> onThemeChanged;
   final ValueChanged<String> onLocaleChanged;
   final ApiClient? api;
   final Future<void> Function()? onSignOut;
+
+  /// Passed down from [StartupGate] so a screen can avoid offering actions that
+  /// belong to a different kind of account.
+  final String? accountType;
   @override
   State<HomeScreen> createState() => _HomeScreenState();
 }
@@ -91,7 +96,7 @@ class _HomeScreenState extends State<HomeScreen> {
         index: _index,
         children: [
           CatalogScreen(api: _api),
-          RfqScreen(api: _api),
+          RfqScreen(api: _api, accountType: widget.accountType),
           OrdersScreen(api: _api),
           ProfileScreen(
             api: _api,
