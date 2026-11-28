@@ -108,11 +108,43 @@ jobs:
 
       - run: flutter pub get
 
+      # Infos are allowed (a newer Flutter may flag deprecations we cannot fix
+      # yet); warnings and errors fail the build.
       - name: Analyze
-        run: flutter analyze --no-fatal-infos
+        run: |
+          set +e
+          flutter analyze --no-fatal-infos > analyze.txt 2>&1
+          code=$?
+          set -e
+          cat analyze.txt
+          { echo '### flutter analyze'; echo '```'; cat analyze.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          exit $code
+
+      - name: Upload analyze report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: flutter-analyze
+          path: mobile/analyze.txt
+          retention-days: 7
 
       - name: Unit + widget tests
-        run: flutter test --reporter expanded
+        run: |
+          set +e
+          flutter test --reporter expanded > test.log 2>&1
+          code=$?
+          set -e
+          tail -n 120 test.log
+          { echo '### flutter test'; echo '```'; tail -n 80 test.log; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          exit $code
+
+      - name: Upload test report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: flutter-test
+          path: mobile/test.log
+          retention-days: 7
 
       - name: Build dev APK (debug signing, local API)
         run: flutter build apk --debug --flavor dev
