@@ -70,11 +70,9 @@ class ApiClient {
 
   /// List endpoint: returns the full `{data, page, limit, total}` envelope.
   Future<Map<String, dynamic>> getEnvelope(String path) async {
-    final raw = await _send(
-      () async => _client.get(await _uri(path), headers: await _headers()),
-      envelope: true,
-    );
-    return raw is Map<String, dynamic> ? raw : <String, dynamic>{'data': raw};
+    final res = await _send(() async => _client.get(await _uri(path), headers: await _headers()));
+    final raw = _decodeEnvelope(res);
+    return raw;
   }
 
   Future<dynamic> post(String path, Map<String, dynamic> body) async => _decode(
@@ -103,10 +101,23 @@ class ApiClient {
     }
   }
 
-  Future<http.Response> _send(Future<http.Response> Function() request, {bool envelope = false}) async {
+  Future<http.Response> _send(Future<http.Response> Function() request) async {
     var res = await request();
     if (res.statusCode == 401 && await _refresh()) res = await request();
     return res;
+  }
+
+  /// Decodes a list payload keeping `{data, page, limit, total}` intact.
+  Map<String, dynamic> _decodeEnvelope(http.Response res) {
+    final body = res.bodyBytes.isEmpty ? '' : utf8.decode(res.bodyBytes, allowMalformed: true);
+    final decoded = body.isEmpty ? null : jsonDecode(body);
+    final map = decoded is Map<String, dynamic> ? decoded : null;
+    if (res.statusCode >= 200 && res.statusCode < 300) {
+      if (map == null) throw ApiException('Unexpected response shape', res.statusCode);
+      return map;
+    }
+    final err = map?['error'] as Map<String, dynamic>?;
+    throw ApiException(err?['message']?.toString() ?? 'HTTP ${res.statusCode}', res.statusCode);
   }
 
   Future<bool> _refresh() async {
