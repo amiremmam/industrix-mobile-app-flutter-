@@ -31,8 +31,9 @@ token:
 | 6 | `POST /orders/:id/shipments` | attach a carrier to anyone's order | yes |
 | 7 | `POST /shipments/:id/events`, `/proof` | advance or complete anyone's delivery, writing `delivery_proofs` rows | yes |
 | 8 | `GET /shipments` | list every shipment in the system | yes |
+| 9 | `GET /rfqs/:id`, `GET /rfqs/:id/compare` | as an **addressed supplier**, read every rival supplier's price and quote lines on the same RFQ | yes |
 
-A ninth defect was a race, not a permission hole: accepting the same quote twice
+A further defect was a race, not a permission hole: accepting the same quote twice
 created **two orders**. It is now a conditional `UPDATE … WHERE status =
 'submitted'` claim, so the second attempt gets `409` and writes nothing.
 
@@ -57,7 +58,7 @@ part of.
 
 ## 9.2 The isolation matrix
 
-`backend/test/isolation.test.js` — 12 tests. It builds **its own** users and
+`backend/test/isolation.test.js` — 13 tests. It builds **its own** users and
 companies for each scenario through the public API and completes real progressive
 onboarding (company → address → business data + uploaded document). It never
 reuses `factory@demo.local` or any other shared demo account, because shared
@@ -77,16 +78,17 @@ looks normal when both are seeded.
 | Notifications | another user's notification cannot be marked read (the `UPDATE` is scoped, so the row stays unread); never listed to the outsider |
 | Admin surfaces | `/admin/stats`, `/admin/audit`, `/users`, `/admin/reports/geo` are 403 for a company and 200 for admin; a company cannot verify itself |
 | Anonymous / suspended | all trading lists 401 anonymously; a suspended account's existing token is rejected |
+| Bid confidentiality | a supplier sees only its own quote and the bid *count*, never a rival's price (the rival's price is asserted absent from the raw payload); a blind RFQ (`is_blind`) hides supplier identity from the buyer until the award |
 | Files | a file uploaded by one company is not readable by another (neither metadata nor bytes) |
 
-Result: **12/12 on SQLite and 12/12 on real PostgreSQL 19.**
+Result: **13/13 on SQLite and 13/13 on real PostgreSQL 19.**
 
 ## 9.3 Test, audit and analysis status
 
 | Check | Status | Evidence |
 |---|---|---|
-| Backend suite | **passed locally** | `cd backend && rm -rf data && npm run migrate && npm run seed && npm test` → **102 pass / 0 fail** |
-| Backend on real PostgreSQL | **passed locally** | `DATABASE_URL=… npm run test:pg` → 21/21 |
+| Backend suite | **passed locally** | `cd backend && rm -rf data && npm run migrate && npm run seed && npm test` → **103 pass / 0 fail** |
+| Backend on real PostgreSQL | **passed locally** | `DATABASE_URL=… npm run test:pg` → 22/22 |
 | Backend suite in CI | **passed CI** | `Backend (SQLite + PostgreSQL parity)` and `Backend on a real PostgreSQL 16 service` |
 | Dependency audit | **passed CI** | `npm audit --audit-level=high` |
 | Flutter analyze + tests | **passed CI** | `Flutter (analyze + tests + dev APK)` |

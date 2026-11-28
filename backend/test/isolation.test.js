@@ -197,6 +197,58 @@ test('isolation: quote comparison is visible to parties only', async () => {
   assert.equal((await call('GET', `/rfqs/${rfq.id}/compare`, null, supplierB.token)).status, 404);
 });
 
+test('confidentiality: a supplier never sees a rival bid on the same RFQ', async () => {
+  // A second supplier that IS legitimately addressed by the RFQ. Both bid; each
+  // must see only its own price, while the buyer sees both.
+  const rivalSupplier = await newActor('supplier', 'supplier');
+  const rfqResponse = await call('POST', '/rfqs', {
+    buyer_company_id: buyerA.companyId, title: 'Two-bidder RFQ',
+    items: [{ description: 'line', qty: 1 }],
+    recipient_company_ids: [supplierA.companyId, rivalSupplier.companyId],
+  }, buyerA.token);
+  assert.equal(rfqResponse.status, 201, JSON.stringify(rfqResponse.json));
+  const rfq = rfqResponse.json.data;
+
+  const bidA = await newQuote(rfq.id, 1000);
+  const bidB = await call('POST', `/rfqs/${rfq.id}/quotes`, {
+    supplier_company_id: rivalSupplier.companyId,
+    lines: [{ description: 'line', qty: 1, unit_price: 800 }],
+  }, rivalSupplier.token);
+  assert.equal(bidB.status, 201, JSON.stringify(bidB.json));
+
+  // Supplier A opened the RFQ: its own quote only.
+  const asA = await call('GET', `/rfqs/${rfq.id}`, null, supplierA.token);
+  assert.equal(asA.status, 200);
+  assert.deepEqual(asA.json.data.quotes.map((q) => q.id), [bidA.id], 'supplier A sees exactly its own bid');
+  assert.equal(asA.json.data.quotes_count, 2, 'but knows how many bids exist');
+
+  // Same through the compare endpoint.
+  const cmpA = await call('GET', `/rfqs/${rfq.id}/compare`, null, supplierA.token);
+  assert.equal(cmpA.status, 200);
+  assert.deepEqual(cmpA.json.data.quotes.map((q) => q.id), [bidA.id], 'compare is also filtered');
+  assert.ok(!JSON.stringify(cmpA.json).includes('800'), 'the rival price 800 never appears in the payload');
+
+  // The buyer sees both, and supplier names.
+  const asBuyer = await call('GET', `/rfqs/${rfq.id}/compare`, null, buyerA.token);
+  assert.equal(asBuyer.json.data.quotes.length, 2);
+  assert.ok(asBuyer.json.data.quotes.every((q) => q.supplier_ar), 'buyer sees supplier names on a normal RFQ');
+
+  // A blind RFQ hides supplier identity from the buyer until the award.
+  const blind = await call('POST', '/rfqs', {
+    buyer_company_id: buyerA.companyId, title: 'Blind RFQ', is_blind: true,
+    items: [{ description: 'line', qty: 1 }],
+    recipient_company_ids: [supplierA.companyId],
+  }, buyerA.token);
+  assert.equal(blind.status, 201, JSON.stringify(blind.json));
+  await call('POST', `/rfqs/${blind.json.data.id}/quotes`, {
+    supplier_company_id: supplierA.companyId,
+    lines: [{ description: 'line', qty: 1, unit_price: 500 }],
+  }, supplierA.token);
+  const blindView = await call('GET', `/rfqs/${blind.json.data.id}/compare`, null, buyerA.token);
+  assert.equal(blindView.json.data.quotes.length, 1, 'buyer still sees the bid');
+  assert.equal(blindView.json.data.quotes[0].supplier_ar, null, 'but not who submitted it');
+});
+
 test('isolation: orders are party-only for read and for status change', async () => {
   const rfq = await newRfq('RFQ order isolation');
   const quote = await newQuote(rfq.id, 2500);

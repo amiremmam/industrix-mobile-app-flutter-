@@ -55,6 +55,16 @@ function participantCompanyIds(order) {
 function assertOrderParty(req, order) {
   assertParticipant(req, ...participantCompanyIds(order));
 }
+// Bid confidentiality. The buying company owns the comparison; a supplier sees
+// only its own line and can never read a rival's price. A blind RFQ (`is_blind`)
+// hides supplier identities from the buyer as well until the award.
+function visibleQuotesFor(req, rfq) {
+  const all = query('SELECT * FROM quotes WHERE rfq_id = ? ORDER BY id', [rfq.id]);
+  const isBuyer = isParticipant(req, rfq.buyer_company_id);
+  if (isBuyer) return { quotes: all, showSupplierNames: !Number(rfq.is_blind) };
+  const mine = myCompanyIds(req.user.id);
+  return { quotes: all.filter((q) => mine.includes(Number(q.supplier_company_id))), showSupplierNames: true };
+}
 function assertShipmentParty(req, shipment) {
   const order = shipment.order_id ? get('SELECT * FROM orders WHERE id = ?', [shipment.order_id]) : null;
   const ids = [shipment.carrier_company_id];
@@ -163,13 +173,18 @@ router.get('/rfqs/:id', authRequired, (req, res, next) => {
     const items = query('SELECT * FROM rfq_items WHERE rfq_id = ?', [r.id]);
     const recipients = query('SELECT * FROM rfq_recipients WHERE rfq_id = ?', [r.id]);
     const supplierName = (cid) => (get('SELECT name_ar FROM companies WHERE id = ?', [cid]) || {}).name_ar;
-    const quotes = query('SELECT * FROM quotes WHERE rfq_id = ?', [r.id])
-      .map(q => {
-        const t = quoteTotals(q.id);
-        return { ...q, supplier_ar: supplierName(q.supplier_company_id), currency: t.lines.length ? t.lines[0].currency : 'EGP',
-          net_total: t.net, vat_total: t.vat, shipping_total: t.shipping, services_total: t.services, grand_total: t.grand };
-      });
-    res.json({ data: { ...r, items, recipients, quotes, quotes_count: quotes.length } });
+    const visible = visibleQuotesFor(req, r);
+    const quotes = visible.quotes.map(q => {
+      const t = quoteTotals(q.id);
+      return { ...q,
+        supplier_ar: visible.showSupplierNames ? supplierName(q.supplier_company_id) : null,
+        currency: t.lines.length ? t.lines[0].currency : 'EGP',
+        net_total: t.net, vat_total: t.vat, shipping_total: t.shipping, services_total: t.services, grand_total: t.grand };
+    });
+    // quotes_count reflects every bid, so a supplier can see how competitive the
+    // RFQ is without seeing anyone else's price.
+    const quotes_count = query('SELECT COUNT(*) AS c FROM quotes WHERE rfq_id = ?', [r.id])[0].c;
+    res.json({ data: { ...r, items, recipients, quotes, quotes_count } });
   } catch (e) { next(e); }
 });
 router.patch('/rfqs/:id/status', authRequired, (req, res, next) => {
@@ -235,8 +250,11 @@ router.get('/rfqs/:id/compare', authRequired, (req, res, next) => {
     const rfq = get('SELECT * FROM rfqs WHERE id = ?', [req.params.id]);
     if (!rfq) throw notFound('RFQ');
     assertRfqVisible(req, rfq);
-    const quotes = query('SELECT q.*, c.name_ar AS supplier_ar FROM quotes q JOIN companies c ON c.id=q.supplier_company_id WHERE q.rfq_id=? ORDER BY q.id', [rfq.id]);
-    const compared = quotes.map(q => ({ ...q, totals: quoteTotals(q.id) }));
+    const visible = visibleQuotesFor(req, rfq);
+    const compared = visible.quotes.map((row) => {
+      const q = get('SELECT q.*, c.name_ar AS supplier_ar FROM quotes q JOIN companies c ON c.id=q.supplier_company_id WHERE q.id=?', [row.id]);
+      return { ...q, supplier_ar: visible.showSupplierNames ? q.supplier_ar : null, totals: quoteTotals(q.id) };
+    });
     res.json({ data: { rfq, quotes: compared } });
   } catch (e) { next(e); }
 });
