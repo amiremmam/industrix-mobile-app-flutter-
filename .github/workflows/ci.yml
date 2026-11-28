@@ -252,6 +252,94 @@ jobs:
         env:
           PORT: '4056'
 
+  docker:
+    name: Docker image (build, boot, fail-closed)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+
+      # The Dockerfile was only ever built inside deploy-backend.yml, which has
+      # never run, so a defect in it would have surfaced during the first real
+      # deployment. This job builds it on every push and proves it actually boots.
+      - name: Build the production image
+        run: |
+          set -euo pipefail
+          docker build -f backend/Dockerfile -t industrix-api:ci .
+
+      - name: Image hygiene — non-root, no dev dependencies, no secrets baked in
+        run: |
+          set -euo pipefail
+          USER_ID="$(docker image inspect industrix-api:ci --format '{{.Config.User}}')"
+          echo "user: $USER_ID"
+          test "$USER_ID" = "10001:10001" || { echo "::error::the image must run as the non-root uid 10001"; exit 1; }
+
+          # @electric-sql/pglite is a devDependency and must not be in the image.
+          if docker run --rm --entrypoint sh industrix-api:ci -c 'test -d /app/backend/node_modules/@electric-sql'; then
+            echo "::error::devDependencies (pglite) leaked into the runtime image"; exit 1
+          fi
+          # Positive control: the same check must be able to return true, otherwise
+          # a broken runtime or shell would make the check above pass for free.
+          docker run --rm --entrypoint sh industrix-api:ci -c 'test -d /app/backend/node_modules && test -d /app/backend/src' \
+            || { echo "::error::the image is missing its own source or dependencies"; exit 1; }
+          # A production image must not be able to fall back to local disk writes.
+          if docker run --rm --entrypoint sh industrix-api:ci -c 'test -f /app/backend/data/industrix.db'; then
+            echo "::error::a database file was baked into the image"; exit 1
+          fi
+          echo "image hygiene OK"
+
+      - name: Fail-closed — a misconfigured production container must refuse to start
+        run: |
+          set -euo pipefail
+          # NODE_ENV=production with no JWT_SECRET/DATABASE_URL must exit non-zero,
+          # inside the real container, not just in a Node test.
+          set +e
+          OUT="$(docker run --rm -e NODE_ENV=production industrix-api:ci 2>&1)"
+          CODE=$?
+          set -e
+          echo "$OUT" | tail -20
+          test "$CODE" -ne 0 || { echo "::error::the container started with no configuration; it must fail closed"; exit 1; }
+          echo "$OUT" | grep -Eq 'Refusing to start|JWT_SECRET|DATABASE_URL' \
+            || { echo "::error::it exited $CODE but not with a configuration refusal"; exit 1; }
+          echo "fail-closed OK (exit $CODE)"
+
+      - name: Boots, serves health, and reports unready without a database
+        run: |
+          set -euo pipefail
+          # A real PostgreSQL is not needed to prove the image starts and serves
+          # /health; /ready must still refuse while the database is unreachable,
+          # which is the behaviour Cloud Run traffic gating depends on.
+          docker run -d --name ix-api -p 8080:8080 \
+            -e NODE_ENV=production \
+            -e JWT_SECRET=ci-only-secret-0123456789abcdefghij \
+            -e DATABASE_URL=postgres://nobody:nobody@127.0.0.1:9/none \
+            -e CORS_ORIGIN=https://app.industrix.app \
+            -e API_PUBLIC_URL=https://api.industrix.app \
+            -e FIREBASE_PROJECT_ID=industrix-ci \
+            -e STORAGE_BUCKET=industrix-ci-bucket \
+            -e STORAGE_DRIVER=supabase \
+            -e SUPABASE_URL=https://ci.supabase.co \
+            -e SUPABASE_SERVICE_ROLE_KEY=ci-placeholder \
+            -e AUTH_MODE=firebase \
+            industrix-api:ci
+          for i in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:8080/api/v1/health >/dev/null 2>&1; then break; fi
+            sleep 1
+          done
+          echo "--- /health ---"; curl -sS -w '\nHTTP %{http_code}\n' http://127.0.0.1:8080/api/v1/health
+          curl -fsS http://127.0.0.1:8080/api/v1/health >/dev/null || { echo "::error::/health did not answer 200"; docker logs ix-api; exit 1; }
+
+          echo "--- /ready (database unreachable, must be 503) ---"
+          READY=$(curl -sS -o /tmp/ready.json -w '%{http_code}' http://127.0.0.1:8080/api/v1/ready || true)
+          cat /tmp/ready.json; echo " <- HTTP $READY"
+          test "$READY" = "503" || { echo "::error::/ready must not report ready without a database (got $READY)"; exit 1; }
+
+          echo "--- the web client is served from the same image ---"
+          curl -fsS http://127.0.0.1:8080/ | head -3
+          docker logs ix-api 2>&1 | tail -10
+          docker rm -f ix-api
+          echo "container OK"
+
   flutter:
     name: Flutter (analyze + tests + dev APK)
     runs-on: ubuntu-latest
