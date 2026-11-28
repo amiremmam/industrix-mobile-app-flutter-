@@ -2,6 +2,10 @@ name: INDUSTRIX CI
 
 on:
   push:
+    # Branches only. A tag points at a commit that already passed on its
+    # branch, so rebuilding it proves nothing and — for historical tags —
+    # reports the past as if it were the present.
+    branches: ['**']
   pull_request:
 
 permissions:
@@ -22,7 +26,9 @@ jobs:
       - uses: actions/checkout@v5
         with:
           # Full history: the rollback test extracts the previous release
-          # (81084a4) from git. A depth-1 checkout cannot see it.
+          # from git. A depth-1 checkout cannot see it. The pinned commit is
+          # resolved by subject in backend/test/migrations.rollback.test.js
+          # and must be re-resolved after any history rewrite.
           fetch-depth: 0
 
       - uses: actions/setup-node@v5
@@ -108,7 +114,9 @@ jobs:
       - uses: actions/checkout@v5
         with:
           # Full history: the rollback test extracts the previous release
-          # (81084a4) from git. A depth-1 checkout cannot see it.
+          # from git. A depth-1 checkout cannot see it. The pinned commit is
+          # resolved by subject in backend/test/migrations.rollback.test.js
+          # and must be re-resolved after any history rewrite.
           fetch-depth: 0
 
       - uses: actions/setup-node@v5

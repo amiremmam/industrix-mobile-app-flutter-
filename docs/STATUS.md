@@ -1,11 +1,14 @@
 # INDUSTRIX — single status document
 
-**Last updated:** 2026-11-28 (seventh pass: repository published, CI restored, three fresh-clone defects fixed)
+**Last updated:** 2026-11-28 (eighth pass: history rewritten and purged, CI re-proven green on the new history)
 **Branch of record:** `arena/0ea29feb-industrix-mobile-app-flutter`
-**Commit of record (verified locally):** `e7b93d7` on the branch, `662d440` on `main`
+**Commit of record:** `1100465` on the branch, `662d440` on `main`
+**CI evidence of record:** run **`46152691147`** at `1100465` — **all four jobs green
+on the rewritten history** (Docker build/boot/fail-closed, Flutter analyze+tests+APK,
+SQLite/PostgreSQL parity, real PostgreSQL 16 with rollback + restore drill).
 **History was rewritten on 2026-11-28** to purge `industrix.db` from every commit
 (`git-filter-repo`). **All commits before this line have different hashes**; the
-CI runs named later in this file refer to the old ids and must be re-run.
+CI runs named later in this file refer to the old ids — the run above supersedes them.
 **Repository visibility:** public since 2026-11-28 (free Actions minutes).
 
 **What the purge achieved, verified against the server:**
