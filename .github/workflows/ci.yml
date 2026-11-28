@@ -214,6 +214,20 @@ jobs:
                   supplier_company_id: seller.id, lines: [{ description: 'probe', qty: 1, unit_price: 10 }],
                 }, supplier.json.data.accessToken);
                 if (quote.status !== 201) throw new Error('quote failed: ' + JSON.stringify(quote.json));
+                // A second, different quote on the SAME RFQ: the one-award rule
+                // must hold even when two distinct bids are accepted at once.
+                const rivalQuote = await post('/rfqs/' + rfq.json.data.id + '/quotes', {
+                  supplier_company_id: seller.id, lines: [{ description: 'probe 2', qty: 1, unit_price: 20 }],
+                }, supplier.json.data.accessToken);
+                if (rivalQuote.status !== 201) throw new Error('second quote failed: ' + JSON.stringify(rivalQuote.json));
+                const crossRace = await Promise.all([
+                  post('/quotes/' + quote.json.data.id + '/accept', {}, factory.json.data.accessToken),
+                  post('/quotes/' + rivalQuote.json.data.id + '/accept', {}, factory.json.data.accessToken),
+                ]);
+                const crossCreated = crossRace.filter((r) => r.status === 201).length;
+                console.log('two different quotes racing -> 201 count:', crossCreated, crossRace.map((r) => r.status).join(','));
+                if (crossCreated !== 1) throw new Error('an RFQ was awarded twice concurrently');
+
                 const results = await Promise.all(Array.from({ length: 8 }, () =>
                   post('/quotes/' + quote.json.data.id + '/accept', {}, factory.json.data.accessToken)));
                 const created = results.filter((r) => r.status === 201).length;

@@ -22,6 +22,13 @@ const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'ix-iso-'));
 process.env.DATABASE_PATH = path.join(tmp, 'test.db');
 process.env.JWT_SECRET = 'isolation-test-secret';
 process.env.UPLOAD_DIR = path.join(tmp, 'uploads');
+// This file creates a fresh account and company per scenario, which legitimately
+// exceeds the production-shaped rate limits. The limits themselves are exercised
+// by their own test; here they would only make the suite order-dependent.
+process.env.RATE_LIMIT_SIGNUP = '500';
+process.env.RATE_LIMIT_LOGIN = '500';
+process.env.RATE_LIMIT_WRITE = '500';
+process.env.RATE_LIMIT_UPLOAD = '500';
 const backendDir = path.join(__dirname, '..');
 execSync('node db/migrate.js', { cwd: backendDir, env: { ...process.env }, stdio: 'pipe' });
 execSync('node db/seed.js', { cwd: backendDir, env: { ...process.env }, stdio: 'pipe' });
@@ -396,4 +403,195 @@ test('isolation: a file uploaded by one company is not readable by another', asy
   assert.notEqual(outsiderRead.status, 200, 'a foreign company cannot obtain a signed URL');
   const outsiderContent = await call('GET', `/files/${fileId}/content`, null, buyerB.token);
   assert.notEqual(outsiderContent.status, 200, 'a foreign company cannot fetch the bytes');
+});
+
+// ── Round 2: gaps found by the external audit of commit f54a3bb ─────────────
+// Each of these reproduced a real hole that the first 13 cases did not cover.
+
+test('isolation: an authenticated user with NO company membership owns nothing', async () => {
+  // A registered account that never created a company. Its list endpoints used to
+  // fall back to the whole table because the filter was guarded by `mine.length`.
+  const lonely = await call('POST', '/auth/register', {
+    email: `nomember-${Date.now()}@isolation.test`, password: 'IsoTest!2345',
+    full_name: 'No Membership', role: 'buyer',
+  });
+  assert.equal(lonely.status, 201, JSON.stringify(lonely.json));
+  const token = lonely.json.data.accessToken;
+
+  // Data definitely exists by now (earlier tests created RFQs and orders).
+  const rfqs = await call('GET', '/rfqs?limit=100', null, token);
+  const orders = await call('GET', '/orders?limit=100', null, token);
+  const shipments = await call('GET', '/shipments?limit=100', null, token);
+  assert.equal(rfqs.status, 200);
+  assert.equal(rfqs.json.total, 0, 'a memberless account must see no RFQ');
+  assert.equal(orders.json.total, 0, 'a memberless account must see no order');
+  assert.equal(shipments.json.total, 0, 'a memberless account must see no shipment');
+  assert.equal(dbCount('SELECT COUNT(*) AS c FROM rfqs WHERE deleted_at IS NULL') > 0, true,
+    'and the table is not empty, so the zero above is a real filter');
+});
+
+test('award: one RFQ can be awarded only once, even to two different quotes', async () => {
+  const rfqResponse = await call('POST', '/rfqs', {
+    buyer_company_id: buyerA.companyId, title: 'Single-award RFQ',
+    items: [{ description: 'line', qty: 1 }],
+    recipient_company_ids: [supplierA.companyId, supplierB.companyId],
+  }, buyerA.token);
+  assert.equal(rfqResponse.status, 201, JSON.stringify(rfqResponse.json));
+  const rfq = rfqResponse.json.data;
+
+  const bid1 = await newQuote(rfq.id, 1000);
+  const bid2 = await call('POST', `/rfqs/${rfq.id}/quotes`, {
+    supplier_company_id: supplierB.companyId,
+    lines: [{ description: 'line', qty: 1, unit_price: 900 }],
+  }, supplierB.token);
+  assert.equal(bid2.status, 201, JSON.stringify(bid2.json));
+
+  const first = await call('POST', `/quotes/${bid1.id}/accept`, {}, buyerA.token);
+  assert.equal(first.status, 201, JSON.stringify(first.json));
+
+  // A different quote on the same RFQ must not create a second order.
+  const second = await call('POST', `/quotes/${bid2.json.data.id}/accept`, {}, buyerA.token);
+  assert.equal(second.status, 409, JSON.stringify(second.json));
+  assert.equal(dbCount('SELECT COUNT(*) AS c FROM orders WHERE rfq_id = ?', [rfq.id]), 1, 'exactly one order');
+  assert.equal(dbCount("SELECT COUNT(*) AS c FROM quotes WHERE rfq_id = ? AND status = 'rejected'", [rfq.id]), 1,
+    'the losing bid is recorded as rejected, not silently left submitted');
+});
+
+test('award: only a company officer may accept a quote or move an order', async () => {
+  // A second member of the buying company with a non-owner role. They may read the
+  // company's records, but they must not be able to spend its money.
+  const staffMember = await call('POST', '/auth/register', {
+    email: `staff-${Date.now()}@isolation.test`, password: 'IsoTest!2345',
+    full_name: 'Staff Member', role: 'factory',
+  });
+  const staffToken = staffMember.json.data.accessToken;
+  const staffUserId = db.get('SELECT id FROM users WHERE email = ?',
+    [JSON.parse(Buffer.from(staffToken.split('.')[1], 'base64url').toString()).email]).id;
+  db.run('INSERT INTO company_members (company_id, user_id, role_in_company) VALUES (?,?,?)',
+    [buyerA.companyId, staffUserId, 'member']);
+
+  const rfq = await newRfq('RFQ officer-only award');
+  const quote = await newQuote(rfq.id, 1500);
+
+  const asStaff = await call('POST', `/quotes/${quote.id}/accept`, {}, staffToken);
+  assert.equal(asStaff.status, 403, JSON.stringify(asStaff.json));
+  assert.equal(dbCount('SELECT COUNT(*) AS c FROM orders WHERE quote_id = ?', [quote.id]), 0, 'no order created');
+
+  const owner = await call('POST', `/quotes/${quote.id}/accept`, {}, buyerA.token);
+  assert.equal(owner.status, 201, JSON.stringify(owner.json));
+
+  const staffStatus = await call('PATCH', `/orders/${owner.json.data.id}/status`, { status: 'preparing' }, staffToken);
+  assert.equal(staffStatus.status, 403, JSON.stringify(staffStatus.json));
+  assert.equal(db.get('SELECT status FROM orders WHERE id = ?', [owner.json.data.id]).status, 'confirmed');
+});
+
+test('state machine: illegal RFQ and order transitions are refused', async () => {
+  const rfq = await newRfq('RFQ transition rules');
+  const quote = await newQuote(rfq.id, 1200);
+  const order = await call('POST', `/quotes/${quote.id}/accept`, {}, buyerA.token);
+  const orderId = order.json.data.id;
+
+  // Skipping states.
+  assert.equal((await call('PATCH', `/orders/${orderId}/status`, { status: 'completed' }, buyerA.token)).status, 409,
+    'confirmed -> completed must be refused');
+  // Reopening a terminal RFQ.
+  const closed = await call('PATCH', `/rfqs/${rfq.id}/status`, { status: 'closed' }, buyerA.token);
+  assert.equal(closed.status, 200, JSON.stringify(closed.json));
+  assert.equal((await call('PATCH', `/rfqs/${rfq.id}/status`, { status: 'open' }, buyerA.token)).status, 409,
+    'closed -> open must be refused');
+  // Awarding through PATCH instead of by accepting a quote.
+  const fresh = await newRfq('RFQ award via patch');
+  assert.equal((await call('PATCH', `/rfqs/${fresh.id}/status`, { status: 'awarded' }, buyerA.token)).status, 409,
+    'award must only happen by accepting a quote');
+  // Order status must stay untouched by every refused call.
+  assert.equal(db.get('SELECT status FROM orders WHERE id = ?', [orderId]).status, 'confirmed');
+  assert.equal(db.get('SELECT status FROM rfqs WHERE id = ?', [fresh.id]).status, 'open');
+});
+
+test('state machine: the legal order path still works end to end', async () => {
+  const rfq = await newRfq('RFQ legal path');
+  const quote = await newQuote(rfq.id, 5000);
+  const order = await call('POST', `/quotes/${quote.id}/accept`, {}, buyerA.token);
+  const orderId = order.json.data.id;
+  for (const status of ['preparing', 'shipped', 'delivered', 'completed']) {
+    const step = await call('PATCH', `/orders/${orderId}/status`, { status }, buyerA.token);
+    assert.equal(step.status, 200, `${status}: ${JSON.stringify(step.json)}`);
+  }
+  const history = await call('GET', `/orders/${orderId}`, null, buyerA.token);
+  assert.deepEqual(history.json.data.history.map((h) => h.to_status),
+    ['confirmed', 'preparing', 'shipped', 'delivered', 'completed']);
+});
+
+test('award: the quote must be accepted by the RFQ owner, not merely a member', async () => {
+  // Same company, non-owner membership — already covered above; here we assert the
+  // *detail* of a foreign quote is not even discoverable through the accept path.
+  const rfq = await newRfq('RFQ accept probing');
+  const quote = await newQuote(rfq.id, 700);
+  const stranger = await call('POST', `/quotes/${quote.id}/accept`, {}, buyerB.token);
+  assert.equal(stranger.status, 403, JSON.stringify(stranger.json));
+  assert.equal(dbCount('SELECT COUNT(*) AS c FROM orders WHERE quote_id = ?', [quote.id]), 0);
+});
+
+test('blind RFQ: the supplier identity is removed, not just the display name', async () => {
+  const blind = await call('POST', '/rfqs', {
+    buyer_company_id: buyerA.companyId, title: 'Blind RFQ identity', is_blind: true,
+    items: [{ description: 'line', qty: 1 }],
+    recipient_company_ids: [supplierA.companyId],
+  }, buyerA.token);
+  assert.equal(blind.status, 201, JSON.stringify(blind.json));
+  await call('POST', `/rfqs/${blind.json.data.id}/quotes`, {
+    supplier_company_id: supplierA.companyId,
+    lines: [{ description: 'line', qty: 1, unit_price: 400 }],
+  }, supplierA.token);
+
+  const view = await call('GET', `/rfqs/${blind.json.data.id}/compare`, null, buyerA.token);
+  assert.equal(view.status, 200);
+  const quote = view.json.data.quotes[0];
+  assert.equal(quote.totals.net, 400, 'the buyer still sees the price');
+  assert.equal(quote.supplier_ar, null, 'no display name');
+  assert.equal(quote.supplier_company_id, null, 'no company id: it would re-identify the bidder');
+  assert.equal(quote.created_by, null, 'no user id either');
+  // Nothing in the raw payload may identify the bidder.
+  const raw = JSON.stringify(view.json);
+  assert.ok(!raw.includes(`"supplier_company_id":${supplierA.companyId}`), 'company id absent from the payload');
+  assert.ok(!raw.includes('شركة عزل'), 'supplier company name absent from the payload');
+});
+
+test('recipients: only the buyer sees which companies were invited', async () => {
+  const rfqResponse = await call('POST', '/rfqs', {
+    buyer_company_id: buyerA.companyId, title: 'RFQ invited list',
+    items: [{ description: 'line', qty: 1 }],
+    recipient_company_ids: [supplierA.companyId, supplierB.companyId],
+  }, buyerA.token);
+  assert.equal(rfqResponse.status, 201, JSON.stringify(rfqResponse.json));
+  const rfq = rfqResponse.json.data;
+
+  const asBuyer = await call('GET', `/rfqs/${rfq.id}`, null, buyerA.token);
+  assert.equal(asBuyer.json.data.recipients.length, 2, 'buyer sees both invitees');
+
+  const asRecipient = await call('GET', `/rfqs/${rfq.id}`, null, supplierA.token);
+  assert.equal(asRecipient.status, 200);
+  assert.deepEqual(asRecipient.json.data.recipients, [], 'a recipient must not learn its competitors');
+});
+
+test('quote lines: rfq_item_id must belong to the RFQ being quoted', async () => {
+  const rfq = await newRfq('RFQ item linkage');
+  const other = await newRfq('RFQ item linkage (other)');
+  const otherItems = await call('GET', `/rfqs/${other.id}`, null, buyerA.token);
+  const foreignItemId = otherItems.json.data.items[0].id;
+
+  const mislinked = await call('POST', `/rfqs/${rfq.id}/quotes`, {
+    supplier_company_id: supplierA.companyId,
+    lines: [{ rfq_item_id: foreignItemId, description: 'mislinked', qty: 1, unit_price: 10 }],
+  }, supplierA.token);
+  assert.equal(mislinked.status, 400, JSON.stringify(mislinked.json));
+  assert.equal(dbCount("SELECT COUNT(*) AS c FROM quote_lines WHERE description = 'mislinked'"), 0);
+
+  // A genuine item of this RFQ is still accepted.
+  const ownItems = await call('GET', `/rfqs/${rfq.id}`, null, buyerA.token);
+  const good = await call('POST', `/rfqs/${rfq.id}/quotes`, {
+    supplier_company_id: supplierA.companyId,
+    lines: [{ rfq_item_id: ownItems.json.data.items[0].id, description: 'correctly linked', qty: 1, unit_price: 20 }],
+  }, supplierA.token);
+  assert.equal(good.status, 201, JSON.stringify(good.json));
 });
