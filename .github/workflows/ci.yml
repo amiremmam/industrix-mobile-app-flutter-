@@ -274,21 +274,26 @@ jobs:
           echo "user: $USER_ID"
           test "$USER_ID" = "10001:10001" || { echo "::error::the image must run as the non-root uid 10001"; exit 1; }
 
-          # Dev-only packages must not be in the runtime image. `npm ci --omit=dev`
-          # is supposed to guarantee this, and the lockfile marks pglite dev=true,
-          # so its presence means the install step is wrong.
+          # Dev-only packages must not be INSTALLED in the runtime image.
           #
-          # The check was written as an if/else first; it failed on run 46135483519
-          # because `docker run` returning non-zero is also how a *broken* image
-          # fails. This form separates the two and prints both outcomes, so a
-          # missing dependency can never be mistaken for a clean result.
-          if docker run --rm --entrypoint sh industrix-api:ci -c 'test -d /app/backend/node_modules/@electric-sql'; then
-            STATE="present"
-          else
-            STATE="absent"
-          fi
-          echo "devDependencies (@electric-sql/pglite): $STATE"
-          test "$STATE" = "absent" || { echo "::error::devDependencies leaked into the runtime image"; exit 1; }
+          # Two false alarms are recorded here, because both looked like real
+          # findings and cost a CI run each:
+          #   * 46135483519 — `if docker run …; then` treated "the container could
+          #     not run" as "the package is absent";
+          #   * 46135697807 — `test -d` reported a leak, but npm 10 leaves an empty
+          #     SCOPE directory (@electric-sql/) holding no package at all.
+          # So the check distinguishes installed / stub / absent explicitly, and a
+          # probe error is a failure rather than a pass.
+          # One line on purpose: a multi-line `node -e` inside a YAML block scalar
+          # is where this check broke twice.
+          #   installed = the package really is there (a leak)
+          #   stub      = only the empty scope directory npm leaves behind (clean)
+          #   absent    = nothing at all (clean)
+          #   probe-failed = the container or the probe broke (a failure, not a pass)
+          STATE="$(docker run --rm --entrypoint node industrix-api:ci -e 'const fs=require("fs");const t="/app/backend/node_modules/@electric-sql/pglite";let s="absent";try{fs.accessSync(t);s="stub";if(fs.readdirSync(t).length>0)s="installed"}catch(e){if(e.code!=="ENOENT")s="error"+e.code}process.stdout.write(s)' 2>/dev/null || echo probe-failed)"
+          echo "devDependency state (@electric-sql/pglite): $STATE"
+          test "$STATE" = "absent" || test "$STATE" = "stub" \
+            || { echo "::error::devDependencies are installed in the runtime image ($STATE)"; exit 1; }
 
           # Positive control: the runtime can see its own source and prod deps, so
           # the result above cannot be "absent" merely because nothing is there.
