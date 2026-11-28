@@ -2,7 +2,6 @@ name: Flutter APK
 on:
   push:
     branches: [arena/0ea29feb-industrix-mobile-app-flutter, main]
-    paths: ['mobile/**', '.github/workflows/flutter-apk.yml']
   pull_request:
     paths: ['mobile/**']
   workflow_dispatch:
