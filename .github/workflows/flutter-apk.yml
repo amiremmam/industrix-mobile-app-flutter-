@@ -60,7 +60,16 @@ jobs:
         run: flutter pub get
 
       - name: Analyze
-        run: flutter analyze --no-fatal-infos
+        run: |
+          set +e
+          flutter analyze --no-fatal-infos > analyze.txt 2>&1
+          code=$?
+          grep -aE "error •|warning •" analyze.txt | head -n 30
+          { echo "### analyze (exit $code)"; echo '```'; grep -aE "error •|warning •" analyze.txt | head -n 40; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          grep -aE "error •" analyze.txt | head -n 10 | while IFS= read -r line; do
+            echo "::error title=analyze::$(printf '%s' "$line" | tr -d '\r' | cut -c1-900)"
+          done
+          exit $code
 
       - name: Unit + widget tests
         run: |
