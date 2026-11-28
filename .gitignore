@@ -1,6 +1,13 @@
 node_modules/
 backend/data/
 backend/*.db
+# The legacy prototype database. It holds demo-only rows (fabricated companies,
+# @demo.com addresses, placeholder registry numbers) plus six unsalted SHA-256
+# password hashes. It is NOT deleted: the file stays on disk and db/seed.js
+# imports taxonomy nodes from it when present (seed.js:113 checks existsSync).
+# It is untracked so it is not published, and because it was already committed
+# once, this does not remove it from earlier history.
+/industrix.db
 *.log
 .DS_Store
 mobile/.dart_tool/
