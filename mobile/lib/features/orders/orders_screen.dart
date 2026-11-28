@@ -4,6 +4,7 @@ import '../../core/api/repositories.dart';
 import '../../core/l10n/app_strings.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/util/formatting.dart';
+import 'shipment_sheets.dart';
 
 class OrdersScreen extends StatefulWidget {
   const OrdersScreen({super.key, this.api});
@@ -116,7 +117,7 @@ class _OrdersScreenState extends State<OrdersScreen> {
           const Divider(height: 24),
           _row(AppStrings.get('grand', locale), money(o['grand_total'], (o['currency'] ?? 'EGP').toString()), bold: true),
           if (loading) const Padding(padding: EdgeInsets.only(top: 12), child: LinearProgressIndicator()),
-          if (!loading && shipments.isNotEmpty) ...[
+          if (!loading) ...[
             const Divider(height: 24),
             Text(AppStrings.get('shipment', locale), style: Theme.of(ctx).textTheme.titleMedium),
             const SizedBox(height: 8),
@@ -126,20 +127,58 @@ class _OrdersScreenState extends State<OrdersScreen> {
               final canConfirm = status == 'out_for_delivery' || status == 'in_transit';
               return Padding(
                 padding: const EdgeInsets.only(bottom: 8),
-                child: Row(children: [
-                  Expanded(child: Text('#${sh['id']} · $status')),
-                  if (canConfirm)
-                    TextButton(
-                      onPressed: () => _confirmDelivery(ctx, sh['id'] as int),
-                      child: Text(AppStrings.get('confirmDelivery', locale)),
-                    ),
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Row(children: [
+                    Expanded(child: Text('#${sh['id']} · $status')),
+                    if (canConfirm)
+                      TextButton(
+                        onPressed: () => _confirmDelivery(ctx, sh['id'] as int),
+                        child: Text(AppStrings.get('confirmDelivery', locale)),
+                      ),
+                  ]),
+                  // Drive the shipment along its event graph. The sheet offers only
+                  // the legal next step; the server is still the authority.
+                  Wrap(spacing: 8, children: [
+                    if (ShipmentActionsSheet.nextStatus(status) != null)
+                      TextButton(
+                        onPressed: () => _advanceShipment(ctx, sh),
+                        child: Text('${AppStrings.get('markAs', locale)} '
+                            '${AppStrings.get(ShipmentActionsSheet.nextStatus(status)!, locale)}'),
+                      ),
+                  ]),
                 ]),
               );
             }),
+            // No shipment yet: this is the only way to attach a carrier, and until
+            // this button existed the app could not create one at all.
+            if (shipments.isEmpty)
+              Padding(
+                padding: const EdgeInsets.only(top: 8),
+                child: Align(
+                  alignment: AlignmentDirectional.centerStart,
+                  child: ElevatedButton.icon(
+                    icon: const Icon(Icons.local_shipping_outlined, size: 18),
+                    label: Text(AppStrings.get('bookCarrier', locale)),
+                    onPressed: () => _bookCarrier(ctx, o['id'] as int),
+                  ),
+                ),
+              ),
           ],
         ]),
         ),
     );
+  }
+
+  /// Opens the carrier picker, then refreshes so the new shipment appears.
+  Future<void> _bookCarrier(BuildContext ctx, int orderId) async {
+    final booked = await showBookCarrier(ctx, orderId);
+    if (booked && mounted) _reload();
+  }
+
+  /// Advances one shipment to its next legal status.
+  Future<void> _advanceShipment(BuildContext ctx, Map<String, dynamic> shipment) async {
+    final moved = await showShipmentActions(ctx, shipment);
+    if (moved && mounted) _reload();
   }
 
   /// Asks for the delivery code and presents it to the API. The server decides
