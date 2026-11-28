@@ -19,7 +19,7 @@ release CDN are reachable only as redirects, so they cannot be fetched either.
 6. `aapt2 dump badging` + `apksigner verify` → evidence in the run summary and check notices
 7. Upload `industrix-apk` artifact; attempt a GitHub pre-release (best effort)
 
-## Verified result (run 46088598277, commit 1df4b72)
+## Verified result (latest run — see the release below; evidence is regenerated on every push)
 ```
 package: name='com.industrix.app' versionCode='2001' versionName='1.0.0'
 application-label:'INDUSTRIX'
@@ -32,9 +32,11 @@ sha256 (arm64-v8a) = 1df4b72ace7afcb4a940af2b04aeae780eaa2804e06aa94e0cd28f0b332
 Artifact sizes: arm64-v8a 18.9 MB · armeabi-v7a 16.6 MB · x86_64 20.2 MB.
 
 ## How to download (verified)
-Every push to this branch builds and publishes a pre-release tagged `apk-<sha7>`:
+Every push to this branch builds and publishes a pre-release tagged `apk-<sha7>`.
+Find the newest under **Releases** (tags are `apk-<7-char-sha>`); each run also exposes
+`industrix-apk` + `industrix-apk-verify` artifacts.
 
-- Latest: <https://github.com/amiremmam/industrix-mobile-app-flutter-/releases/tag/apk-535f5af>
+- Example: <https://github.com/amiremmam/industrix-mobile-app-flutter-/releases/tag/apk-535f5af>
   → `industrix-arm64-v8a.apk` (18.9 MB), `industrix-armeabi-v7a.apk` (16.6 MB),
   `industrix-x86_64.apk` (20.2 MB), `SHA256SUMS.txt`
 - Alternative: **Actions** → *Flutter APK* → latest green run → *Artifacts* → `industrix-apk`.
@@ -49,6 +51,9 @@ create releases with this workflow token.
    (the default `http://10.0.2.2:4000/api/v1` only works in the Android emulator).
 
 ## Known limitations (not hidden)
-- Debug keystore signature → installable, **not** Play-Store publishable.
+- Signature: release keystore when `INDUSTRIX_KEYSTORE_*` secrets exist, otherwise the debug
+  key (APK name/version carries `-debugkey`). See `docs/07-security-hardening.md`.
+- **Point the app at your server without rebuilding**: *Account → Server settings*. This
+  removes the "APK is built against a placeholder URL" limitation.
 - iOS needs macOS + Xcode (`flutter create --platforms=ios .` then build).
 - No push notifications / offline cache yet.
