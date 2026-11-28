@@ -19,6 +19,11 @@ const path = require('node:path');
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'ix-web-'));
 process.env.DATABASE_PATH = path.join(tmp, 'test.db');
+// This file asserts client wiring, not PostgreSQL behaviour. Without this it
+// picked up the CI job's DATABASE_URL and ran against the shared, already-seeded
+// PostgreSQL database — where the fixtures collide. Every other SQLite-scoped
+// test deletes it; this one was written without that line and failed only in CI.
+delete process.env.DATABASE_URL;
 process.env.JWT_SECRET = 'webauth-test-secret';
 process.env.UPLOAD_DIR = path.join(tmp, 'uploads');
 process.env.RATE_LIMIT_SIGNUP = '500';
