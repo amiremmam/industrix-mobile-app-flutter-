@@ -169,16 +169,13 @@ jobs:
           gh release view "$TAG" --repo "$REPO" --json url,assets --jq '.url, (.assets[]|.name+" "+(.size|tostring))' > release.txt 2>&1
           cat release.txt
           { echo '### Release (exit '"$code"')'; echo '```'; cat release.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
-          echo "gh version: $(gh --version | head -n1)"
-          echo "repo=$REPO tag=$TAG token_present=$([ -n "$GH_TOKEN" ] && echo yes || echo no)"
-          TAG="$TAG" gh api "repos/$REPO/releases" --method POST -f tag_name="$TAG" -f name="INDUSTRIX APK ${SHA::7}" -F prerelease=true -f body="$(cat notes.md)" > raw-create.json 2>raw-create.err || true
-          head -c 500 raw-create.json; head -c 300 raw-create.err
+
           head -n 3 release.txt | while IFS= read -r line; do echo "::notice title=release::${line}"; done
           # Publication is best-effort (some token setups allow push but not release
           # creation). The APK still ships as a downloadable workflow artifact, so a
           # missing release must not mark the whole build red.
           if [ "$code" != "0" ]; then
-            echo "::warning title=release-skipped::GitHub release not published (HTTP $code). APK remains available as a workflow artifact."
+            echo "::warning title=release-skipped::GitHub release could not be created by the workflow token (HTTP $code). The verified APKs are still downloadable from this run's artifacts."
           fi
           exit 0
           exit $code
