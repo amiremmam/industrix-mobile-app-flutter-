@@ -19,7 +19,7 @@ npm install
 npm run migrate   # apply db/migrations/*.sql
 npm run seed      # roles, Egypt geo, legacy taxonomy/brands import, demo data
 npm start         # http://localhost:4000/api/v1 · web / · admin /admin
-npm test          # 103 tests on SQLite (API, security, isolation, config, files, logging)
+npm test          # 112 tests on SQLite (API, security, isolation, config, files, logging)
 npm run test:pg   # parity + isolation suites against $DATABASE_URL (real PostgreSQL)
 ```
 
