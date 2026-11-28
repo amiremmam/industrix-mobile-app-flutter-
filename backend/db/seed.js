@@ -141,7 +141,8 @@ async function main() {
     let u = get('SELECT id FROM users WHERE email = ?', [email]);
     if (!u) {
       const hash = await hashPassword(pw);
-      const { id } = run('INSERT INTO users (email, phone, password_hash, full_name, is_verified) VALUES (?,?,?,?,1)', [email, phone, hash, name]);
+      const { id } = run(`INSERT INTO users (email, phone, password_hash, full_name, is_verified, email_verified, account_state)
+        VALUES (?,?,?,?,1,1,'verified')`, [email, phone, hash, name]);
       const r = get('SELECT id FROM roles WHERE key = ?', [role]);
       run('INSERT INTO user_roles (user_id, role_id) VALUES (?,?)', [id, r.id]);
       u = { id };
@@ -163,6 +164,15 @@ async function main() {
       c = { id };
     }
     companyIds[type] = c.id;
+    // Demo companies are pre-verified, so record the paperwork that verification
+    // implies. Real uploads go through POST /files + PATCH /onboarding/business.
+    if (!get('SELECT 1 AS x FROM company_activities WHERE company_id = ?', [c.id])) {
+      const node = get('SELECT id FROM taxonomy_nodes ORDER BY id LIMIT 1');
+      if (node) run('INSERT INTO company_activities (company_id, taxonomy_node_id) VALUES (?,?)', [c.id, node.id]);
+    }
+    if (!get("SELECT id FROM company_documents WHERE company_id = ? AND kind = 'commercial_register'", [c.id])) {
+      run("INSERT INTO company_documents (company_id, kind, status) VALUES (?, 'commercial_register', 'approved')", [c.id]);
+    }
   }
 
   // ── Demo products + offers (from legacy 7) ─────────────────────────────

@@ -8,6 +8,7 @@ const { notFound, badRequest, forbidden } = require('../errors');
 const { audit, notify } = require('../audit');
 
 const router = express.Router();
+const { requireFeature } = require('../accounts');
 const RFQ_STATUSES = ['draft', 'open', 'quoted', 'awarded', 'closed', 'cancelled'];
 const ORDER_STATUSES = ['confirmed', 'preparing', 'shipped', 'delivered', 'completed', 'cancelled'];
 
@@ -78,7 +79,7 @@ const rfqSchema = z.object({
   })).min(1),
   recipient_company_ids: z.array(z.number().int()).optional(),
 });
-router.post('/rfqs', authRequired, validate(rfqSchema), (req, res, next) => {
+router.post('/rfqs', authRequired, requireFeature('create_rfq'), validate(rfqSchema), (req, res, next) => {
   try {
     const d = req.validated;
     assertCompanyAccess(req, d.buyer_company_id);
@@ -146,7 +147,7 @@ const quoteSchema = z.object({
   lines: z.array(z.object({ rfq_item_id: z.number().int().nullable().optional(), description: z.string().min(1), qty: z.number().positive().default(1), unit_price: z.number().nonnegative(), currency: z.string().length(3).default('EGP') })).min(1),
   add_ons: z.array(z.object({ kind: z.string().min(1), amount: z.number().nonnegative().default(0), currency: z.string().length(3).default('EGP'), note: z.string().optional() })).optional(),
 });
-router.post('/rfqs/:id/quotes', authRequired, validate(quoteSchema), (req, res, next) => {
+router.post('/rfqs/:id/quotes', authRequired, requireFeature('submit_quote'), validate(quoteSchema), (req, res, next) => {
   try {
     const rfq = get('SELECT * FROM rfqs WHERE id = ?', [req.params.id]);
     if (!rfq) throw notFound('RFQ');

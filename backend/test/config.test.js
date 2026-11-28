@@ -46,9 +46,56 @@ test('cors: development stays permissive for emulator/web tooling', () => {
 
 test('boot: production config assembles only with every guard satisfied', () => {
   assert.throws(() => assertProductionConfig({ NODE_ENV: 'production' }), /Refusing to start with an insecure production configuration/);
-  const ok = assertProductionConfig({ NODE_ENV: 'production', JWT_SECRET: strong, CORS_ORIGIN: 'https://app.example.com', DATABASE_PATH: '/data/industrix.db' });
+  const base = productionEnv();
+  const ok = assertProductionConfig(base);
   assert.equal(ok.jwtSecret, strong);
-  assert.deepEqual(ok.origins, ['https://app.example.com']);
+  assert.deepEqual(ok.origins, ['https://app.industrix.app', 'https://admin.industrix.app']);
+  assert.equal(ok.database.driver, 'postgres');
+  assert.equal(ok.apiPublicUrl, 'https://api.industrix.app');
+});
+
+function productionEnv(overrides = {}) {
+  return {
+    NODE_ENV: 'production',
+    JWT_SECRET: strong,
+    CORS_ORIGIN: 'https://app.industrix.app,https://admin.industrix.app',
+    DATABASE_URL: 'postgres://user:pass@db.internal:5432/industrix',
+    API_PUBLIC_URL: 'https://api.industrix.app',
+    FIREBASE_PROJECT_ID: 'industrix-prod',
+    STORAGE_BUCKET: 'industrix-private-prod',
+    AUTH_MODE: 'firebase',
+    ...overrides,
+  };
+}
+
+test('boot: SQLite is refused in production (managed PostgreSQL is the source of truth)', () => {
+  const env = productionEnv();
+  delete env.DATABASE_URL;
+  env.DATABASE_PATH = '/data/industrix.db';
+  assert.throws(() => assertProductionConfig(env), /managed PostgreSQL/);
+});
+
+test('boot: a development API host is refused in production', () => {
+  for (const url of ['http://localhost:4000', 'http://10.0.2.2:4000', 'https://api.industrix.example']) {
+    assert.throws(() => assertProductionConfig(productionEnv({ API_PUBLIC_URL: url })), /development host|API_PUBLIC_URL/,
+      `expected ${url} to be rejected`);
+  }
+});
+
+test('boot: Firebase and the private storage bucket are mandatory in production', () => {
+  assert.throws(() => assertProductionConfig(productionEnv({ FIREBASE_PROJECT_ID: '' })), /FIREBASE_PROJECT_ID/);
+  assert.throws(() => assertProductionConfig(productionEnv({ STORAGE_BUCKET: '' })), /STORAGE_BUCKET/);
+});
+
+test('boot: password authentication must be off in production', () => {
+  assert.throws(() => assertProductionConfig(productionEnv({ AUTH_MODE: 'hybrid' })), /AUTH_MODE/);
+});
+
+test('boot: localhost may never appear in the production origin allowlist', () => {
+  assert.throws(
+    () => assertProductionConfig(productionEnv({ CORS_ORIGIN: 'https://app.industrix.app,http://localhost:4000' })),
+    /development host/,
+  );
 });
 
 test('boot: a production server process really exits when misconfigured', () => {
