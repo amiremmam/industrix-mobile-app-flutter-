@@ -53,7 +53,11 @@ function toPgSql(sql) {
     .replace(/\bDATETIME\('now'\)/gi, 'CURRENT_TIMESTAMP')
     .replace(/\bINSERT OR IGNORE INTO\b/gi, 'INSERT INTO')
     .replace(/\bINSERT OR REPLACE INTO\b/gi, 'INSERT INTO')
-    .replace(/\bGROUP_CONCAT\(/gi, 'STRING_AGG(');
+    // SQLite's GROUP_CONCAT(x) defaults to a comma separator; PostgreSQL's
+    // string_agg(x) requires the separator explicitly, so the closing paren of a
+    // one-argument GROUP_CONCAT becomes ', \',\')'. Written to a one-line replace
+    // (no nested parens in the argument) to stay predictable.
+    .replace(/\bGROUP_CONCAT\(([^(),]+)\)/gi, "STRING_AGG($1, ',')");
 }
 
 function translate(sql) {

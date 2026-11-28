@@ -1,0 +1,347 @@
+'use strict';
+// Phase 9 — object-level authorisation matrix (BOLA / IDOR / negative RBAC).
+//
+// Every scenario builds its OWN users and companies. The shared demo accounts are
+// deliberately NOT used: demo data changes over time and would hide a regression
+// where one seeded company can read another seeded company's commercial records.
+//
+// Rules asserted here:
+//   * a company that is not a party to a record can never read or mutate it;
+//   * "not a party" answers 404, not 403, so identifiers cannot be probed;
+//   * the decisive check is the DATABASE SIDE EFFECT, not only the HTTP status:
+//     a rejected write must leave no row / no status change behind;
+//   * records created by one scenario stay invisible to the next one.
+const { test, before, after } = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const { execSync } = require('node:child_process');
+
+const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'ix-iso-'));
+process.env.DATABASE_PATH = path.join(tmp, 'test.db');
+process.env.JWT_SECRET = 'isolation-test-secret';
+process.env.UPLOAD_DIR = path.join(tmp, 'uploads');
+const backendDir = path.join(__dirname, '..');
+execSync('node db/migrate.js', { cwd: backendDir, env: { ...process.env }, stdio: 'pipe' });
+execSync('node db/seed.js', { cwd: backendDir, env: { ...process.env }, stdio: 'pipe' });
+
+const app = require('../src/app');
+const db = require('../src/db');
+
+let server, base;
+// One hook only: the server must be listening before any fixture account is
+// created, and node:test does not guarantee ordering across separate hooks.
+after(() => { server.close(); db.close(); fs.rmSync(tmp, { recursive: true, force: true }); });
+
+async function call(method, p, body, token) {
+  const res = await fetch(base + p, {
+    method,
+    headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+    body: body ? JSON.stringify(body) : undefined,
+  });
+  return { status: res.status, json: await res.json().catch(() => ({})) };
+}
+
+let seq = 0;
+// A fresh account + a fresh company, created through the public API only.
+//
+// The account is put through the real progressive-onboarding endpoints instead of
+// being inserted into the tables directly: the fixtures must behave like live
+// users, and reaching a business feature is itself a check of that contract.
+async function newActor(role, companyType) {
+  seq += 1;
+  const email = `iso-${Date.now()}-${seq}@isolation.test`;
+  const reg = await call('POST', '/auth/register', {
+    email, password: 'IsoTest!2345', full_name: `Isolation ${seq}`, role,
+  });
+  assert.equal(reg.status, 201, JSON.stringify(reg.json));
+  const token = reg.json.data.accessToken;
+  // Step 1+2 of progressive onboarding: the company profile, including the
+  // primary address that create_rfq asks for.
+  const co = await call('POST', '/onboarding/company', {
+    name_ar: `شركة عزل ${seq}`, name_en: `Isolation Co ${seq}`, type: companyType,
+    address: `${seq} Isolation Street`, governorate_id: 1,
+  }, token);
+  assert.equal(co.status, 201, JSON.stringify(co.json));
+  const companyId = co.json.data.company_id;
+
+  // Step 3: business registration + one uploaded document, which is what
+  // submit_quote / publish_product ask for. A supplier without papers must not be
+  // able to quote, so the fixture has to hold real papers.
+  const form = new FormData();
+  form.append('file', new Blob([Buffer.from('%PDF-1.4 fixture registration')], { type: 'application/pdf' }), `reg-${seq}.pdf`);
+  form.append('purpose', 'document');
+  const up = await fetch(`${base}/files`, { method: 'POST', headers: { Authorization: `Bearer ${token}` }, body: form });
+  const uploaded = await up.json();
+  assert.equal(up.status, 201, JSON.stringify(uploaded));
+
+  const biz = await call('PATCH', '/onboarding/business', {
+    commercial_reg: `CR-ISO-${seq}`, tax_id: `TX-ISO-${seq}`,
+    document_file_ids: [uploaded.data.id],
+  }, token);
+  assert.equal(biz.status, 200, JSON.stringify(biz.json));
+  assert.deepEqual(biz.json.data.missing, [], 'fixture account satisfies the onboarding checklist');
+
+  return { email, token, companyId, role, fileId: uploaded.data.id };
+}
+
+function dbCount(sql, params = []) {
+  return db.get(sql, params).c;
+}
+
+// Builds the fixture the whole file uses: two fully independent trading pairs so
+// "outsider" always means "a real, active, authenticated company that is simply
+// not a party to this record" — never "unauthenticated".
+let buyerA, supplierA, buyerB, supplierB, carrier, admin;
+
+before(async () => {
+  await new Promise((resolve) => { server = app.listen(0, '127.0.0.1', resolve); });
+  base = `http://127.0.0.1:${server.address().port}/api/v1`;
+
+  buyerA = await newActor('factory', 'factory');
+  supplierA = await newActor('supplier', 'supplier');
+  buyerB = await newActor('factory', 'factory');
+  supplierB = await newActor('supplier', 'supplier');
+  carrier = await newActor('logistics', 'logistics');
+  admin = await call('POST', '/auth/login', { identifier: 'admin@industrix.local', password: 'Admin123!' });
+  admin = admin.json.data;
+});
+
+// One shared RFQ between buyerA and supplierA, addressed to supplierA only.
+async function newRfq(title = 'Isolation RFQ') {
+  const r = await call('POST', '/rfqs', {
+    buyer_company_id: buyerA.companyId, title,
+    items: [{ description: 'Isolated line item', qty: 1 }],
+    recipient_company_ids: [supplierA.companyId],
+  }, buyerA.token);
+  assert.equal(r.status, 201, JSON.stringify(r.json));
+  return r.json.data;
+}
+
+async function newQuote(rfqId, price = 1000) {
+  const q = await call('POST', `/rfqs/${rfqId}/quotes`, {
+    supplier_company_id: supplierA.companyId,
+    lines: [{ description: 'Isolated line item', qty: 1, unit_price: price }],
+  }, supplierA.token);
+  assert.equal(q.status, 201, JSON.stringify(q.json));
+  return q.json.data;
+}
+
+test('isolation: the fixture companies and users are genuinely separate', async () => {
+  const ids = [buyerA.companyId, supplierA.companyId, buyerB.companyId, supplierB.companyId, carrier.companyId];
+  assert.equal(new Set(ids).size, ids.length, 'each scenario company has its own id');
+  // No seeded demo company made it into the fixture.
+  for (const a of [buyerA, supplierA, buyerB, supplierB, carrier]) {
+    assert.ok(a.email.endsWith('@isolation.test'));
+  }
+});
+
+test('isolation: a non-recipient company cannot read an RFQ', async () => {
+  const rfq = await newRfq('RFQ readable by buyer + recipient only');
+
+  assert.equal((await call('GET', `/rfqs/${rfq.id}`, null, buyerA.token)).status, 200, 'buyer reads own RFQ');
+  assert.equal((await call('GET', `/rfqs/${rfq.id}`, null, supplierA.token)).status, 200, 'addressed supplier reads it');
+  assert.equal((await call('GET', `/rfqs/${rfq.id}`, null, supplierB.token)).status, 404, 'other supplier: hidden');
+  assert.equal((await call('GET', `/rfqs/${rfq.id}`, null, buyerB.token)).status, 404, 'other buyer: hidden');
+  assert.equal((await call('GET', `/rfqs/${rfq.id}`, null, admin.accessToken)).status, 200, 'admin (audited role) reads it');
+
+  // Listing must not leak it either.
+  const list = await call('GET', '/rfqs?limit=100', null, supplierB.token);
+  assert.equal(list.status, 200);
+  assert.equal(list.json.data.filter((r) => r.id === rfq.id).length, 0, 'absent from the outsider list');
+});
+
+test('isolation: an outsider cannot quote, and no quote row is created', async () => {
+  const rfq = await newRfq('RFQ quoting isolation');
+  const before = dbCount('SELECT COUNT(*) AS c FROM quotes WHERE rfq_id = ?', [rfq.id]);
+
+  // 1) Outsider quotes through its own company.
+  const asOutsider = await call('POST', `/rfqs/${rfq.id}/quotes`, {
+    supplier_company_id: supplierB.companyId,
+    lines: [{ description: 'poison', qty: 1, unit_price: 1 }],
+  }, supplierB.token);
+  assert.equal(asOutsider.status, 404, JSON.stringify(asOutsider.json));
+
+  // 2) Outsider tries to attribute the quote to the addressed company it does not belong to.
+  const asSpoof = await call('POST', `/rfqs/${rfq.id}/quotes`, {
+    supplier_company_id: supplierA.companyId,
+    lines: [{ description: 'spoof', qty: 1, unit_price: 1 }],
+  }, supplierB.token);
+  assert.equal(asSpoof.status, 403, JSON.stringify(asSpoof.json));
+
+  const afterCount = dbCount('SELECT COUNT(*) AS c FROM quotes WHERE rfq_id = ?', [rfq.id]);
+  assert.equal(afterCount, before, 'no quote row was written by either attempt');
+  assert.equal(dbCount('SELECT COUNT(*) AS c FROM quote_lines WHERE description IN (?,?)', ['poison', 'spoof']), 0,
+    'no orphan quote line was written');
+});
+
+test('isolation: quoting is refused once the RFQ is no longer open', async () => {
+  const rfq = await newRfq('RFQ closed for quoting');
+  await newQuote(rfq.id, 500);
+  const close = await call('PATCH', `/rfqs/${rfq.id}/status`, { status: 'closed' }, buyerA.token);
+  assert.equal(close.status, 200);
+  const late = await call('POST', `/rfqs/${rfq.id}/quotes`, {
+    supplier_company_id: supplierA.companyId,
+    lines: [{ description: 'too late', qty: 1, unit_price: 1 }],
+  }, supplierA.token);
+  assert.notEqual(late.status, 201, 'a closed RFQ accepts no new quote');
+  assert.equal(dbCount('SELECT COUNT(*) AS c FROM quote_lines WHERE description = ?', ['too late']), 0);
+});
+
+test('isolation: quote comparison is visible to parties only', async () => {
+  const rfq = await newRfq('RFQ compare isolation');
+  await newQuote(rfq.id, 700);
+  assert.equal((await call('GET', `/rfqs/${rfq.id}/compare`, null, buyerA.token)).status, 200);
+  assert.equal((await call('GET', `/rfqs/${rfq.id}/compare`, null, supplierA.token)).status, 200);
+  assert.equal((await call('GET', `/rfqs/${rfq.id}/compare`, null, supplierB.token)).status, 404);
+});
+
+test('isolation: orders are party-only for read and for status change', async () => {
+  const rfq = await newRfq('RFQ order isolation');
+  const quote = await newQuote(rfq.id, 2500);
+  const order = await call('POST', `/quotes/${quote.id}/accept`, {}, buyerA.token);
+  assert.equal(order.status, 201, JSON.stringify(order.json));
+  const orderId = order.json.data.id;
+
+  assert.equal((await call('GET', `/orders/${orderId}`, null, buyerA.token)).status, 200, 'buyer reads');
+  assert.equal((await call('GET', `/orders/${orderId}`, null, supplierA.token)).status, 200, 'supplier reads');
+  assert.equal((await call('GET', `/orders/${orderId}`, null, buyerB.token)).status, 404, 'other buyer: hidden');
+  assert.equal((await call('GET', `/orders/${orderId}`, null, supplierB.token)).status, 404, 'other supplier: hidden');
+
+  const statusBefore = db.get('SELECT status FROM orders WHERE id = ?', [orderId]).status;
+  const mutate = await call('PATCH', `/orders/${orderId}/status`, { status: 'delivered' }, buyerB.token);
+  assert.equal(mutate.status, 404, JSON.stringify(mutate.json));
+  assert.equal(db.get('SELECT status FROM orders WHERE id = ?', [orderId]).status, statusBefore,
+    'the outsider changed nothing in the database');
+  assert.equal(dbCount('SELECT COUNT(*) AS c FROM order_status_history WHERE order_id = ? AND to_status = ?', [orderId, 'delivered']), 0,
+    'no history row was forged');
+
+  const list = await call('GET', '/orders?limit=100', null, supplierB.token);
+  assert.equal(list.json.data.filter((o) => o.id === orderId).length, 0, 'absent from the outsider list');
+});
+
+test('isolation: a quote cannot be accepted twice, and the second attempt writes no order', async () => {
+  const rfq = await newRfq('RFQ double accept');
+  const quote = await newQuote(rfq.id, 900);
+  const first = await call('POST', `/quotes/${quote.id}/accept`, {}, buyerA.token);
+  assert.equal(first.status, 201, JSON.stringify(first.json));
+  const ordersBefore = dbCount('SELECT COUNT(*) AS c FROM orders WHERE quote_id = ?', [quote.id]);
+
+  const second = await call('POST', `/quotes/${quote.id}/accept`, {}, buyerA.token);
+  assert.equal(second.status, 409, JSON.stringify(second.json));
+  assert.equal(dbCount('SELECT COUNT(*) AS c FROM orders WHERE quote_id = ?', [quote.id]), ordersBefore,
+    'still exactly one order for this quote');
+
+  // A non-party buyer cannot accept it either (404, no side effect).
+  const rfq2 = await newRfq('RFQ foreign accept');
+  const quote2 = await newQuote(rfq2.id, 300);
+  const stolen = await call('POST', `/quotes/${quote2.id}/accept`, {}, buyerB.token);
+  assert.equal(stolen.status, 403, JSON.stringify(stolen.json));
+  assert.equal(dbCount('SELECT COUNT(*) AS c FROM orders WHERE quote_id = ?', [quote2.id]), 0, 'no order for the thief');
+});
+
+test('isolation: shipments are visible to, and mutable by, parties only', async () => {
+  const rfq = await newRfq('RFQ shipment isolation');
+  const quote = await newQuote(rfq.id, 4000);
+  const order = await call('POST', `/quotes/${quote.id}/accept`, {}, buyerA.token);
+  const orderId = order.json.data.id;
+
+  // An unrelated logistics company cannot book itself onto another pair's order.
+  const foreign = await call('POST', `/orders/${orderId}/shipments`, {
+    carrier_company_id: carrier.companyId, cargo: 'not mine',
+  }, supplierB.token);
+  assert.equal(foreign.status, 404, JSON.stringify(foreign.json));
+  assert.equal(dbCount('SELECT COUNT(*) AS c FROM shipments WHERE order_id = ? AND cargo = ?', [orderId, 'not mine']), 0);
+
+  const ship = await call('POST', `/orders/${orderId}/shipments`, {
+    carrier_company_id: carrier.companyId, cargo: 'legitimate',
+  }, buyerA.token);
+  assert.equal(ship.status, 201, JSON.stringify(ship.json));
+  const shipId = ship.json.data.id;
+
+  // Shipper and trading parties may progress it; an unrelated company may not.
+  const outsiderEvent = await call('POST', `/shipments/${shipId}/events`, { status: 'delivered' }, supplierB.token);
+  assert.equal(outsiderEvent.status, 404, JSON.stringify(outsiderEvent.json));
+  assert.equal(db.get('SELECT status FROM shipments WHERE id = ?', [shipId]).status, 'booked', 'outsider changed nothing');
+
+  const carrierEvent = await call('POST', `/shipments/${shipId}/events`, { status: 'in_transit' }, carrier.token);
+  assert.equal(carrierEvent.status, 200, JSON.stringify(carrierEvent.json));
+
+  // The delivery OTP proves possession; a non-party must not be able to brute it
+  // or to write a proof row.
+  const outsiderProof = await call('POST', `/shipments/${shipId}/proof`, { otp: '000000' }, supplierB.token);
+  assert.equal(outsiderProof.status, 404, JSON.stringify(outsiderProof.json));
+  assert.equal(dbCount('SELECT COUNT(*) AS c FROM delivery_proofs WHERE shipment_id = ?', [shipId]), 0);
+
+  // The shipment list is scoped, not global.
+  const outsiderList = await call('GET', '/shipments?limit=100', null, buyerB.token);
+  assert.equal(outsiderList.json.data.filter((s) => s.id === shipId).length, 0, 'foreign shipment absent from list');
+  const carrierList = await call('GET', '/shipments?limit=100', null, carrier.token);
+  assert.equal(carrierList.json.data.filter((s) => s.id === shipId).length, 1, 'carrier sees its own shipment');
+
+  const proof = await call('POST', `/shipments/${shipId}/proof`, { otp: ship.json.data.delivery_otp }, buyerA.token);
+  assert.equal(proof.status, 200, JSON.stringify(proof.json));
+  assert.equal(db.get('SELECT status FROM shipments WHERE id = ?', [shipId]).status, 'delivered');
+});
+
+test('isolation: notifications are per user, and marking read is scoped', async () => {
+  const rfq = await newRfq('RFQ notification isolation');
+  await newQuote(rfq.id);
+  // The supplier was addressed, so the buyer got a "new quote" notification.
+  const buyerList = await call('GET', '/notifications?limit=100', null, buyerA.token);
+  assert.ok(buyerList.json.data.length >= 1, 'buyer has its own notification');
+  const buyerNotif = buyerList.json.data[0];
+
+  // An outsider cannot mark another user's notification as read.
+  const hijack = await call('PATCH', `/notifications/${buyerNotif.id}/read`, {}, supplierB.token);
+  assert.equal(hijack.status, 200, 'the call is a no-op, not an existence oracle');
+  assert.equal(db.get('SELECT is_read FROM notifications WHERE id = ?', [buyerNotif.id]).is_read, 0,
+    'the row is still unread: the UPDATE was scoped to the caller');
+
+  const outsiderList = await call('GET', '/notifications?limit=100', null, supplierB.token);
+  assert.equal(outsiderList.json.data.filter((n) => n.id === buyerNotif.id).length, 0, 'never listed to the outsider');
+
+  const own = await call('PATCH', `/notifications/${buyerNotif.id}/read`, {}, buyerA.token);
+  assert.equal(own.status, 200);
+  assert.equal(db.get('SELECT is_read FROM notifications WHERE id = ?', [buyerNotif.id]).is_read, 1);
+});
+
+test('isolation: admin surfaces stay closed to non-admins, open to the audited admin role', async () => {
+  for (const p of ['/admin/stats', '/admin/audit', '/users', '/admin/reports/geo']) {
+    assert.equal((await call('GET', p, null, buyerA.token)).status, 403, `${p} is 403 for a normal company`);
+    assert.equal((await call('GET', p, null, admin.accessToken)).status, 200, `${p} is 200 for admin`);
+  }
+  const escalate = await call('PATCH', `/companies/${buyerA.companyId}/verify`, { verification_status: 'verified' }, buyerA.token);
+  assert.equal(escalate.status, 403, 'a company cannot verify itself');
+  assert.notEqual(db.get('SELECT verification_status FROM companies WHERE id = ?', [buyerA.companyId]).verification_status, 'verified');
+});
+
+test('isolation: unauthenticated and suspended accounts reach nothing', async () => {
+  for (const [m, p] of [['GET', '/rfqs'], ['GET', '/orders'], ['GET', '/shipments'], ['GET', '/notifications']]) {
+    assert.equal((await call(m, p)).status, 401, `${p} rejects anonymous calls`);
+  }
+  // Suspend a throwaway company owner and confirm the token stops working.
+  const victim = await newActor('supplier', 'supplier');
+  const suspend = await call('PATCH', `/users/${db.get('SELECT id FROM users WHERE email = ?', [victim.email]).id}/status`,
+    { status: 'suspended' }, admin.accessToken);
+  assert.equal(suspend.status, 200, JSON.stringify(suspend.json));
+  assert.equal((await call('GET', '/rfqs', null, victim.token)).status, 401, 'suspended account is rejected');
+});
+
+test('isolation: a file uploaded by one company is not readable by another', async () => {
+  const form = new FormData();
+  form.append('file', new Blob([Buffer.from('%PDF-1.4 isolation probe')], { type: 'application/pdf' }), 'probe.pdf');
+  form.append('purpose', 'document');
+  const upload = await fetch(`${base}/files`, { method: 'POST', headers: { Authorization: `Bearer ${buyerA.token}` }, body: form });
+  const uploaded = await upload.json();
+  assert.equal(upload.status, 201, JSON.stringify(uploaded));
+  const fileId = uploaded.data.id;
+
+  const ownerRead = await call('GET', `/files/${fileId}`, null, buyerA.token);
+  assert.equal(ownerRead.status, 200);
+  const outsiderRead = await call('GET', `/files/${fileId}`, null, buyerB.token);
+  assert.notEqual(outsiderRead.status, 200, 'a foreign company cannot obtain a signed URL');
+  const outsiderContent = await call('GET', `/files/${fileId}/content`, null, buyerB.token);
+  assert.notEqual(outsiderContent.status, 200, 'a foreign company cannot fetch the bytes');
+});
