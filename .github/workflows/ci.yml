@@ -200,7 +200,7 @@ jobs:
           fail() {
             say "::error::$*"
             say "--- FAILED: $* ---"
-            { echo '### Restore drill — FAILED'; echo '```'; tail -c 3000 "$OUT"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+            { echo '### Restore drill — FAILED'; echo '```'; grep -E 'source|restored|tables|first row|MISMATCH|constraints|orphans' "$OUT" | tail -40; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
             exit 1
           }
 
@@ -244,6 +244,11 @@ jobs:
             || fail "could not list tables"
           TOTAL=$(wc -l < /tmp/tables.txt)
           say "tables in source: $TOTAL"
+          say "source connect info: $(pgsql "$SRC" -At -c "SELECT current_database() || ' @ ' || inet_server_addr() || ':' || inet_server_port()" 2>&1)"
+          say "source has rows in companies: $(pgsql "$SRC" -At -c 'SELECT COUNT(*) FROM companies' 2>&1)"
+          say "restored has rows in companies: $(pgsql "$DST" -At -c 'SELECT COUNT(*) FROM companies' 2>&1)"
+          say "sample source tables: $(head -3 /tmp/tables.txt | tr '\n' ' ')"
+          say "first row counts: $(while read -r t; do [ -z "$t" ] && continue; printf '%s=%s ' "$t" "$(pgsql "$SRC" -At -c "SELECT COUNT(*) FROM \"$t\"" 2>&1)"; done < <(head -5 /tmp/tables.txt))"
           MISMATCH=0; NONEMPTY=0
           while read -r t; do
             [ -z "$t" ] && continue
