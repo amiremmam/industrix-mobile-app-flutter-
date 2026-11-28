@@ -171,11 +171,10 @@ jobs:
           code=$?
           set -e
           tail -n 60 build.log
-          grep -aE "error:|FAILURE|What went wrong|Execution failed|Could not|not found|Unsupported|e:|line [0-9]+" build.log | head -n 6 | while IFS= read -r line; do
-            echo "::error title=build::$(printf '%s' "$line" | tr -d '\r' | cut -c1-900)"
-          done
-          grep -aE "error:|FAILURE|What went wrong|Execution failed|Could not|not found|Unsupported|e:|line [0-9]+" build.log | tail -n 6 | while IFS= read -r line; do
-            echo "::error title=build-tail::$(printf '%s' "$line" | tr -d '\r' | cut -c1-900)"
+          # Annotations are the only output we can read back; emit the tail of the
+          # log verbatim so a failure is diagnosable without the raw log.
+          tail -n 22 build.log | cut -c1-900 | while IFS= read -r line; do
+            echo "::error title=buildlog::$(printf '%s' "$line" | tr -d '\r')"
           done
           { echo '### flutter build apk'; echo '```'; tail -n 40 build.log; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
           exit $code
