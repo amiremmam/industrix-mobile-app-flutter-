@@ -193,6 +193,40 @@ router.patch('/onboarding/business', authRequired, validate(businessSchema), (re
   } catch (e) { next(e); }
 });
 
+// ── Push device registry ────────────────────────────────────────────────────
+// Firebase Cloud Messaging owns delivery; this row only records which device
+// belongs to which account so the backend can address a notification.
+const deviceSchema = z.object({
+  push_token: z.string().min(20).max(4096),
+  platform: z.string().max(40).optional(),
+  model: z.string().max(120).optional(),
+});
+
+router.post('/devices', authRequired, validate(deviceSchema), (req, res, next) => {
+  try {
+    const d = req.validated;
+    // A token is unique per installation: re-registering moves it to the caller.
+    const existing = get('SELECT id, user_id FROM devices WHERE push_token = ?', [d.push_token]);
+    if (existing) {
+      run('UPDATE devices SET user_id = ?, platform = ?, model = ?, last_seen_at = CURRENT_TIMESTAMP WHERE id = ?',
+        [req.user.id, d.platform || null, d.model || null, existing.id]);
+    } else {
+      run('INSERT INTO devices (user_id, platform, model, push_token, last_seen_at) VALUES (?,?,?,?,CURRENT_TIMESTAMP)',
+        [req.user.id, d.platform || null, d.model || null, d.push_token]);
+    }
+    res.status(201).json({ data: { ok: true } });
+  } catch (e) { next(e); }
+});
+
+router.delete('/devices', authRequired, (req, res, next) => {
+  try {
+    const token = String((req.body || {}).push_token || '');
+    if (!token) throw badRequest('push_token required');
+    run('DELETE FROM devices WHERE push_token = ? AND user_id = ?', [token, req.user.id]);
+    res.json({ data: { ok: true } });
+  } catch (e) { next(e); }
+});
+
 // ── Session endpoints ───────────────────────────────────────────────────────
 router.post('/auth/refresh', (req, res, next) => {
   try {

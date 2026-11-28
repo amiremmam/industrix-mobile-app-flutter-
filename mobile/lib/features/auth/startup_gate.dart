@@ -1,0 +1,179 @@
+import 'package:flutter/material.dart';
+
+import '../../core/api/api_client.dart';
+import '../../core/auth/auth_repository.dart';
+import '../widgets/app_feedback.dart';
+import 'login_screen.dart';
+import 'onboarding_screen.dart';
+
+/// What the app does before showing anything else.
+///
+///  1. Prove the backend is reachable (a build pointed at a dead host says so
+///     here, with the address it tried — never an empty home screen).
+///  2. Restore a Firebase session if one exists.
+///  3. Route to onboarding when the account still has required gaps, otherwise
+///     to the app.
+///
+/// Every failure is a screen with a cause and an action.
+class StartupGate extends StatefulWidget {
+  const StartupGate({
+    super.key,
+    required this.api,
+    required this.auth,
+    required this.onReady,
+    this.firebaseIssue,
+  });
+
+  final ApiClient api;
+  final AuthGateway auth;
+  final ValueChanged<AuthSession> onReady;
+
+  /// Set when Firebase failed to initialise, so the message is about the build
+  /// rather than about the user's password.
+  final String? firebaseIssue;
+
+  @override
+  State<StartupGate> createState() => _StartupGateState();
+}
+
+enum _Phase { checking, unreachable, login, onboarding }
+
+class _StartupGateState extends State<StartupGate> {
+  _Phase _phase = _Phase.checking;
+  String? _cause;
+  AuthSession? _pending;
+  bool _firebaseMissing = false;
+
+  bool get _isArabic => Localizations.localeOf(context).languageCode == 'ar';
+  String _t(String ar, String en) => _isArabic ? ar : en;
+
+  @override
+  void initState() {
+    super.initState();
+    _bootstrap();
+  }
+
+  /// When Firebase is missing there is nothing to restore: show sign-in with the
+  /// build problem as the cause, instead of retrying a doomed call.
+  bool get _firebaseUnavailable => widget.firebaseIssue != null;
+
+  Future<void> _bootstrap() async {
+    setState(() {
+      _phase = _Phase.checking;
+      _cause = null;
+    });
+
+    final reachable = await widget.api.ping();
+    if (!mounted) return;
+    if (!reachable) {
+      final base = await widget.api.resolveBaseUrl();
+      if (!mounted) return;
+      setState(() {
+        _phase = _Phase.unreachable;
+        _cause = _t(
+          'تعذر الوصول إلى الخادم على $base. تحقق من الاتصال بالإنترنت أو من إعدادات الخادم.',
+          'Cannot reach the server at $base. Check your internet connection or the server settings.',
+        );
+      });
+      return;
+    }
+
+    if (_firebaseUnavailable) {
+      setState(() {
+        _phase = _Phase.login;
+        _firebaseMissing = true;
+        _cause = widget.firebaseIssue;
+      });
+      return;
+    }
+
+    try {
+      final session = await widget.auth.restore();
+      if (!mounted) return;
+      if (session == null) {
+        setState(() => _phase = _Phase.login);
+        return;
+      }
+      _route(session);
+    } on AuthException catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _phase = _Phase.login;
+        _cause = e.message;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      // Firebase not configured in this build (missing google-services.json).
+      _firebaseMissing = true;
+      setState(() {
+        _phase = _Phase.login;
+        _cause = widget.firebaseIssue ??
+            _t(
+              'هذا الإصدار لا يحتوي على إعداد Firebase، لذلك لا يمكن تسجيل الدخول. أبلغ فريق التطوير.',
+              'This build has no Firebase configuration, so sign-in is unavailable. Report it to the app team.',
+            );
+      });
+    }
+  }
+
+  void _route(AuthSession session) {
+    // A brand-new or incomplete account sees onboarding once, and may skip it.
+    final needsOnboarding =
+        session.accountState == 'profile_incomplete' || session.accountState == 'new';
+    if (needsOnboarding) {
+      setState(() {
+        _pending = session;
+        _phase = _Phase.onboarding;
+      });
+      return;
+    }
+    widget.onReady(session);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    switch (_phase) {
+      case _Phase.checking:
+        return Scaffold(
+          body: Center(
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                const CircularProgressIndicator(),
+                const SizedBox(height: 16),
+                Text(_t('جارٍ الاتصال…', 'Connecting…')),
+              ],
+            ),
+          ),
+        );
+      case _Phase.unreachable:
+        return Scaffold(
+          body: AppErrorState(
+            title: _t('لا يمكن الوصول إلى الخادم', 'Cannot reach the server'),
+            cause: _cause ?? '',
+            isArabic: _isArabic,
+            onRetry: _bootstrap,
+            secondaryLabel: _t('تسجيل الدخول على أي حال', 'Open sign-in anyway'),
+            onSecondary: () => setState(() => _phase = _Phase.login),
+            icon: Icons.cloud_off_outlined,
+          ),
+        );
+      case _Phase.onboarding:
+        return OnboardingScreen(
+          api: widget.api,
+          session: _pending!,
+          onDone: () => widget.onReady(_pending!),
+        );
+      case _Phase.login:
+        return LoginScreen(
+          api: widget.api,
+          auth: widget.auth,
+          startupMessage: _cause,
+          onLoggedIn: (session) {
+            if (_firebaseMissing) return;
+            _route(session);
+          },
+        );
+    }
+  }
+}

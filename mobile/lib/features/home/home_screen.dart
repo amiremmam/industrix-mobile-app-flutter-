@@ -2,22 +2,26 @@ import 'package:flutter/material.dart';
 import '../../core/api/api_client.dart';
 import '../../core/storage/token_store.dart';
 import '../../core/l10n/app_strings.dart';
-import '../auth/login_screen.dart';
 import '../catalog/catalog_screen.dart';
 import '../orders/orders_screen.dart';
 import '../profile/profile_screen.dart';
 import '../rfq/rfq_screen.dart';
 
+/// The signed-in shell. Authentication itself is owned by [StartupGate] in
+/// app.dart, so this widget never renders a login form: it only decides which
+/// tab is visible and how to sign out.
 class HomeScreen extends StatefulWidget {
   const HomeScreen({
     super.key,
     required this.onThemeChanged,
     required this.onLocaleChanged,
     this.api,
+    this.onSignOut,
   });
   final ValueChanged<ThemeMode> onThemeChanged;
   final ValueChanged<String> onLocaleChanged;
   final ApiClient? api;
+  final Future<void> Function()? onSignOut;
   @override
   State<HomeScreen> createState() => _HomeScreenState();
 }
@@ -26,42 +30,40 @@ class _HomeScreenState extends State<HomeScreen> {
   late final ApiClient _api = widget.api ?? ApiClient();
   TokenStore get _store => _api.store;
   int _index = 0;
-  bool? _loggedIn;
 
   @override
   void initState() {
     super.initState();
-    _checkAuth();
+    _migrateLegacySecrets();
   }
 
-  Future<void> _checkAuth() async {
+  /// One-time move of plaintext tokens into the keystore. Best-effort: a failure
+  /// must not block the app.
+  Future<void> _migrateLegacySecrets() async {
     final store = _store;
     if (store is SecureTokenStore) {
       try {
         await store.migrateLegacy();
       } catch (_) {
-        // Migration is best-effort; a failure must not block sign-in.
+        // Ignored on purpose.
       }
     }
-    final token = await _store.read(ApiClient.tokenKey);
-    if (mounted) setState(() => _loggedIn = (token ?? '').isNotEmpty);
   }
 
   Future<void> _logout() async {
+    final signOut = widget.onSignOut;
+    if (signOut != null) {
+      await signOut();
+      return;
+    }
+    // Fallback for callers that construct HomeScreen directly (tests).
     await _store.delete(ApiClient.tokenKey);
     await _store.delete(ApiClient.refreshKey);
-    if (mounted) setState(() => _loggedIn = false);
   }
 
   @override
   Widget build(BuildContext context) {
     final locale = Localizations.localeOf(context);
-    if (_loggedIn == null) {
-      return Scaffold(body: Center(child: Text(AppStrings.get('loading', locale))));
-    }
-    if (_loggedIn == false) {
-      return LoginScreen(api: _api, onLoggedIn: () => setState(() => _loggedIn = true));
-    }
     return Scaffold(
       appBar: AppBar(
         title: Row(children: [

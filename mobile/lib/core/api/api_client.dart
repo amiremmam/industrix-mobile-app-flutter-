@@ -119,8 +119,7 @@ class ApiClient {
       if (map == null) throw ApiException('Unexpected response shape', res.statusCode);
       return map;
     }
-    final err = map?['error'] as Map<String, dynamic>?;
-    throw ApiException(err?['message']?.toString() ?? 'HTTP ${res.statusCode}', res.statusCode);
+    throw _apiException(map, res.statusCode);
   }
 
   Future<bool> _refresh() async {
@@ -152,15 +151,36 @@ class ApiClient {
     if (res.statusCode >= 200 && res.statusCode < 300) {
       return json != null && json.containsKey('data') ? json['data'] : json;
     }
+    throw _apiException(json, res.statusCode);
+  }
+
+  static ApiException _apiException(Map<String, dynamic>? json, int status) {
     final err = json?['error'] as Map<String, dynamic>?;
-    throw ApiException(err?['message']?.toString() ?? 'HTTP ${res.statusCode}', res.statusCode);
+    return ApiException(
+      err?['message']?.toString() ?? 'HTTP $status',
+      status,
+      code: err?['code']?.toString(),
+      details: (err?['details'] as Map?)?.cast<String, dynamic>(),
+    );
   }
 }
 
 class ApiException implements Exception {
-  ApiException(this.message, this.statusCode);
+  ApiException(this.message, this.statusCode, {this.code, this.details});
+
   final String message;
   final int statusCode;
+
+  /// Machine-readable backend code (`EMAIL_NOT_VERIFIED`, `RATE_LIMITED`, …).
+  /// The UI maps these to a specific message and next action.
+  final String? code;
+
+  /// Structured details (e.g. which onboarding fields are missing).
+  final Map<String, dynamic>? details;
+
+  bool get isRetryable => statusCode >= 500 || statusCode == 429;
+  bool get isAuthError => statusCode == 401;
+
   @override
   String toString() => message;
 }

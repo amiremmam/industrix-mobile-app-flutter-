@@ -43,7 +43,8 @@ class _ProfileScreenState extends State<ProfileScreen> {
       };
     });
     try {
-      final me = await AuthRepository(widget.api).me();
+      // Profile data comes from the backend account endpoint (roles included).
+      final me = await widget.api.get('/me') as Map<String, dynamic>;
       if (mounted) setState(() => _me = me);
     } catch (e) {
       if (mounted) setState(() => _error = e.toString());

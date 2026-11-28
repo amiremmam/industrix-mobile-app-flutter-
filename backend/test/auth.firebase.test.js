@@ -291,6 +291,25 @@ test('account: suspended accounts are refused at sign-in and at session bootstra
   assert.equal(signin.status, 403);
 });
 
+test('push: a device token is registered once and moves with the account', async () => {
+  const token = 'fcm-token-' + 'x'.repeat(40);
+  const first = await call('POST', '/devices', { push_token: token, platform: 'android' }, supplierAccess);
+  assert.equal(first.status, 201, JSON.stringify(first.json));
+  const again = await call('POST', '/devices', { push_token: token, platform: 'android' }, supplierAccess);
+  assert.equal(again.status, 201);
+  assert.equal(db.query('SELECT id FROM devices WHERE push_token = ?', [token]).length, 1, 'no duplicate row');
+
+  const admin = (await call('POST', '/auth/login', { identifier: 'admin@industrix.local', password: 'Admin123!' })).json.data;
+  const moved = await call('POST', '/devices', { push_token: token, platform: 'android' }, admin.accessToken);
+  assert.equal(moved.status, 201);
+  const row = db.get('SELECT user_id FROM devices WHERE push_token = ?', [token]);
+  assert.equal(row.user_id, admin.user.id, 're-registration transfers the token');
+
+  const removed = await call('DELETE', '/devices', { push_token: token }, admin.accessToken);
+  assert.equal(removed.status, 200);
+  assert.equal(db.query('SELECT id FROM devices WHERE push_token = ?', [token]).length, 0);
+});
+
 test('security: no password, token or document payload is written to the audit log', async () => {
   // Exercise the endpoint that used to snapshot the whole users row (incl. hash).
   const patched = await call('PATCH', '/me', { full_name: 'منى عبد الله' }, supplierAccess);

@@ -4,6 +4,19 @@ plugins {
     id "dev.flutter.flutter-gradle-plugin"
 }
 
+// ── Firebase configuration ────────────────────────────────────────────────────
+// google-services.json must match the flavor's applicationId. It is injected by
+// CI from the FIREBASE_GOOGLE_SERVICES_JSON secret and is never committed.
+// When it is absent (a developer without Firebase access) the plugin is skipped
+// so the app still builds; Firebase features then report "not configured"
+// at runtime instead of crashing the build.
+def googleServicesFile = file("google-services.json")
+if (googleServicesFile.exists()) {
+    apply plugin: "com.google.gms.google-services"
+} else {
+    println "WARNING: android/app/google-services.json is missing — Firebase is disabled for this build."
+}
+
 def localProperties = new Properties()
 def localPropertiesFile = rootProject.file("local.properties")
 if (localPropertiesFile.exists()) {
@@ -33,6 +46,20 @@ def keystoreFile = storeFilePath == null ? null
         : (new File(storeFilePath).isAbsolute() ? new File(storeFilePath) : rootProject.file(storeFilePath))
 def hasReleaseKeystore = keystoreFile != null && keystoreFile.exists()
 
+// ── Flavors ───────────────────────────────────────────────────────────────────
+// dev       : local backend, debug signing, no Firebase project required
+// staging   : API on the staging host, Firebase staging project, debug signing OK
+// production: release signing required, real API host, Crashlytics enabled
+def apiBaseUrl = { String flavor ->
+    def fromEnv = System.getenv("INDUSTRIX_API_BASE_URL_${flavor.toUpperCase()}")
+    if (fromEnv != null && !fromEnv.trim().isEmpty()) return fromEnv.trim()
+    // Non-production defaults keep the app usable in development. The production
+    // flavor has NO default: CI must supply the real URL or the build fails.
+    if (flavor == "production") return ""
+    if (flavor == "staging") return "https://api-staging.industrix.app/api/v1"
+    return "http://10.0.2.2:4000/api/v1"
+}
+
 android {
     namespace = "com.industrix.app"
     compileSdk = 36
@@ -45,6 +72,10 @@ android {
     }
     kotlinOptions { jvmTarget = "21" }
 
+    buildFeatures {
+        buildConfig = true
+    }
+
     defaultConfig {
         applicationId = "com.industrix.app"
         minSdk = 23
@@ -52,7 +83,26 @@ android {
         versionCode = flutterVersionCode.toInteger()
         versionName = flutterVersionName
         multiDexEnabled = true
-        // API URL is injected at build time: --dart-define=API_BASE_URL=...
+    }
+
+    flavorDimensions += "environment"
+    productFlavors {
+        dev {
+            dimension = "environment"
+            applicationIdSuffix = ".dev"
+            versionNameSuffix = "-dev"
+            resValue "string", "app_name", "INDUSTRIX Dev"
+        }
+        staging {
+            dimension = "environment"
+            applicationIdSuffix = ".staging"
+            versionNameSuffix = "-staging"
+            resValue "string", "app_name", "INDUSTRIX Staging"
+        }
+        production {
+            dimension = "environment"
+            resValue "string", "app_name", "INDUSTRIX"
+        }
     }
 
     signingConfigs {
@@ -72,12 +122,20 @@ android {
 
     buildTypes {
         debug {
-            applicationIdSuffix = ".debug"
-            versionNameSuffix = "-debug"
+            // The flavor already adds .dev/.staging/.production suffixes.
+            debuggable true
         }
         release {
-            // A real keystore when provided (CI secret / key.properties); otherwise a
-            // clearly-labelled debug-key build so internal testing still works.
+            // A production build must be signed with a real keystore: the debug key
+            // is never publishable. Staging/dev may still use the debug key so the
+            // team can test a release-mode build without the secret.
+            def productionFlavor = gradle.startParameter.taskNames.any { it.toLowerCase().contains("production") }
+            if (productionFlavor && !hasReleaseKeystore) {
+                throw new GradleException(
+                    "A production build requires the INDUSTRIX release keystore. " +
+                    "Provide INDUSTRIX_KEYSTORE_PATH/PASSWORD/ALIAS/PASSWORD or android/key.properties. " +
+                    "Debug keys are never a production release.")
+            }
             signingConfig = hasReleaseKeystore ? signingConfigs.release : signingConfigs.debug
             if (!hasReleaseKeystore) {
                 versionNameSuffix = "-debugkey"
@@ -89,6 +147,26 @@ android {
             shrinkResources = true
             proguardFiles getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro"
         }
+    }
+}
+
+// Inject the API base URL for the selected flavor into Dart
+// (`String.fromEnvironment('API_BASE_URL')`). A production build with an empty
+// value fails fast here instead of shipping an app that cannot reach a server.
+androidComponents {
+    onVariants(selector().all()) { variant ->
+        def flavor = variant.flavorName
+        def url = apiBaseUrl(flavor)
+        if (flavor == "production" && (url == null || url.trim().isEmpty())) {
+            throw new GradleException(
+                "Production builds need INDUSTRIX_API_BASE_URL_PRODUCTION (e.g. https://api.industrix.app/api/v1).")
+        }
+        if (flavor == "production" && (url.contains("localhost") || url.contains("10.0.2.2") ||
+                url.contains("example"))) {
+            throw new GradleException("Production API_BASE_URL must be a real host, got: ${url}")
+        }
+        variant.buildConfigFields.put("API_BASE_URL",
+                new com.android.build.api.variant.BuildConfigField("String", "API_BASE_URL", "\"" + url + "\""))
     }
 }
 
