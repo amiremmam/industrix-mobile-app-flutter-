@@ -8,7 +8,7 @@
     "start": "node src/server.js",
     "migrate": "node db/migrate.js",
     "seed": "node db/seed.js",
-    "test": "node --test test/api.test.js test/contrast.test.js test/config.test.js test/phase9.test.js test/e2e.live.test.js test/postgres.parity.test.js test/auth.firebase.test.js test/logging.test.js test/files.test.js test/isolation.test.js test/limits.test.js test/migrations.rollback.test.js test/webauth.test.js",
+    "test": "node --test test/api.test.js test/contrast.test.js test/config.test.js test/phase9.test.js test/e2e.live.test.js test/postgres.parity.test.js test/auth.firebase.test.js test/logging.test.js test/files.test.js test/isolation.test.js test/limits.test.js test/migrations.rollback.test.js test/webauth.test.js test/csp.test.js test/hardening.test.js",
     "test:e2e": "node --test test/e2e.live.test.js",
     "test:pg": "node --test test/postgres.parity.test.js test/isolation.test.js test/limits.test.js test/migrations.rollback.test.js test/webauth.test.js",
     "db:up": "node db/migrate.js && node db/seed.js"

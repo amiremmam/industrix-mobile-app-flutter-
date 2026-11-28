@@ -291,23 +291,33 @@ test('account: suspended accounts are refused at sign-in and at session bootstra
   assert.equal(signin.status, 403);
 });
 
-test('push: a device token is registered once and moves with the account', async () => {
+test('push: a device token belongs to one account and cannot be stolen by re-registering', async () => {
   const token = 'fcm-token-' + 'x'.repeat(40);
   const first = await call('POST', '/devices', { push_token: token, platform: 'android' }, supplierAccess);
   assert.equal(first.status, 201, JSON.stringify(first.json));
+  // Idempotent for the owner: registering the same device again refreshes it.
   const again = await call('POST', '/devices', { push_token: token, platform: 'android' }, supplierAccess);
   assert.equal(again.status, 201);
   assert.equal(db.query('SELECT id FROM devices WHERE push_token = ?', [token]).length, 1, 'no duplicate row');
 
+  // The attack this test now prevents: a DIFFERENT account must not be able to
+  // claim an existing token. It used to succeed and hand that account the
+  // device's notifications — including delivery OTPs and order updates.
   const admin = (await call('POST', '/auth/login', { identifier: 'admin@industrix.local', password: 'Admin123!' })).json.data;
-  const moved = await call('POST', '/devices', { push_token: token, platform: 'android' }, admin.accessToken);
-  assert.equal(moved.status, 201);
+  const stolen = await call('POST', '/devices', { push_token: token, platform: 'android' }, admin.accessToken);
+  assert.equal(stolen.status, 409, 'another account must be refused the token');
   const row = db.get('SELECT user_id FROM devices WHERE push_token = ?', [token]);
-  assert.equal(row.user_id, admin.user.id, 're-registration transfers the token');
+  assert.notEqual(row.user_id, admin.user.id, 'ownership did not transfer');
 
-  const removed = await call('DELETE', '/devices', { push_token: token }, admin.accessToken);
+  // Handover works the way it really happens: the old owner logs the device out.
+  const removed = await call('DELETE', '/devices', { push_token: token }, supplierAccess);
   assert.equal(removed.status, 200);
   assert.equal(db.query('SELECT id FROM devices WHERE push_token = ?', [token]).length, 0);
+
+  // ...and only then may the new account register it.
+  const afterRelease = await call('POST', '/devices', { push_token: token, platform: 'android' }, admin.accessToken);
+  assert.equal(afterRelease.status, 201, 'a released token can be claimed');
+  assert.equal(db.get('SELECT user_id FROM devices WHERE push_token = ?', [token]).user_id, admin.user.id);
 });
 
 test('security: no password, token or document payload is written to the audit log', async () => {

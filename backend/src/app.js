@@ -15,16 +15,33 @@ app.disable('x-powered-by');
 app.set('trust proxy', isProd ? 1 : false); // Cloud Run terminates TLS in front of us
 app.use(requestLogger);
 app.use(helmet({
-  // The static clients are bundled locally and load no third-party scripts, so a
-  // strict CSP is possible; inline handlers/styles were removed during the build.
+  // A strict CSP is possible because the clients are static and local. The two
+  // exceptions are deliberate and each is pinned by backend/test/csp.test.js:
+  // Google's CDN for the Firebase Web SDK, and Google Fonts for the Cairo face.
+  // `'unsafe-inline'` remains on styles only (inline style attributes are used
+  // throughout the templates); scripts have no inline exception at all.
   contentSecurityPolicy: isProd
     ? {
         directives: {
           defaultSrc: ["'self'"],
-          scriptSrc: ["'self'"],
-          styleSrc: ["'self'", "'unsafe-inline'"],
+          // Firebase's Web SDK is loaded as an ES module from Google's CDN
+          // (web/firebase-auth.js). Without gstatic here the dynamic import is
+          // blocked and both web and admin cannot sign in at all in production —
+          // the whole point of the bridge. Untested before, which is why it
+          // shipped broken; backend/test/csp.test.js now pins it.
+          scriptSrc: ["'self'", 'https://www.gstatic.com'],
+          // index.html loads the Cairo webfont from Google Fonts: the stylesheet
+          // from googleapis and the font files from gstatic.
+          styleSrc: ["'self'", "'unsafe-inline'", 'https://fonts.googleapis.com'],
+          fontSrc: ["'self'", 'https://fonts.gstatic.com'],
+          // Firebase Auth talks to identitytoolkit from the page itself.
+          connectSrc: [
+            "'self'",
+            'https://identitytoolkit.googleapis.com',
+            'https://securetoken.googleapis.com',
+            ...(/** @type {string[]} */ (Array.isArray(resolveCorsOrigins()) ? resolveCorsOrigins() : [])),
+          ],
           imgSrc: ["'self'", 'data:', 'https:'],
-          connectSrc: ["'self'", ...(/** @type {string[]} */ (Array.isArray(resolveCorsOrigins()) ? resolveCorsOrigins() : []))],
           objectSrc: ["'none'"],
           frameAncestors: ["'none'"],
           baseUri: ["'self'"],

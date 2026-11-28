@@ -1,6 +1,18 @@
 node_modules/
 backend/data/
 backend/*.db
+# Environment files must never be committed. .env.example is the template and is
+# tracked on purpose; everything else here is a local secret. This was missing
+# entirely: copying .env.example to .env and running `git add .` would have
+# committed JWT_SECRET and the Supabase service-role key.
+.env
+.env.*
+!.env.example
+*.env
+backend/.env
+web/.env
+admin/.env
+mobile/.env
 # The legacy prototype database. It holds demo-only rows (fabricated companies,
 # @demo.com addresses, placeholder registry numbers) plus six unsalted SHA-256
 # password hashes. It is NOT deleted: the file stays on disk and db/seed.js

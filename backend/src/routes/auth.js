@@ -211,11 +211,20 @@ const deviceSchema = z.object({
 router.post('/devices', authRequired, validate(deviceSchema), (req, res, next) => {
   try {
     const d = req.validated;
-    // A token is unique per installation: re-registering moves it to the caller.
+    // A push token identifies one installation, and an installation belongs to
+    // the account that registered it. This used to move the token to whoever
+    // sent it last: any signed-in user who learned another user's token could
+    // take over that device's notifications (including the delivery OTP and
+    // order updates). Re-registering therefore only refreshes YOUR OWN token;
+    // taking a token from another account requires that account to log out
+    // first (DELETE /devices), which is what actually happens on device handover.
     const existing = get('SELECT id, user_id FROM devices WHERE push_token = ?', [d.push_token]);
+    if (existing && Number(existing.user_id) !== Number(req.user.id)) {
+      throw conflict('This device is registered to another account');
+    }
     if (existing) {
-      run('UPDATE devices SET user_id = ?, platform = ?, model = ?, last_seen_at = CURRENT_TIMESTAMP WHERE id = ?',
-        [req.user.id, d.platform || null, d.model || null, existing.id]);
+      run('UPDATE devices SET platform = ?, model = ?, last_seen_at = CURRENT_TIMESTAMP WHERE id = ?',
+        [d.platform || null, d.model || null, existing.id]);
     } else {
       run('INSERT INTO devices (user_id, platform, model, push_token, last_seen_at) VALUES (?,?,?,?,CURRENT_TIMESTAMP)',
         [req.user.id, d.platform || null, d.model || null, d.push_token]);

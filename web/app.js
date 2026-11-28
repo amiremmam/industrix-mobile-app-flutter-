@@ -48,6 +48,9 @@ function toast(msg, isErr) {
 function modal(html) {
   $('#modalRoot').innerHTML = `<div class="modal-bg" id="modalBg"><div class="modal">${html}</div></div>`;
   $('#modalBg').addEventListener('click', (e) => { if (e.target.id === 'modalBg') closeModal(); });
+  // Inline onclick attributes are blocked by the production CSP (script-src 'self'),
+  // so every close control is wired here, once, when the modal mounts.
+  document.querySelectorAll('[data-close-modal]').forEach((b) => b.addEventListener('click', closeModal));
 }
 function closeModal() { $('#modalRoot').innerHTML = ''; }
 function setLang(l) {
@@ -142,7 +145,7 @@ async function openProduct(id) {
       ${p.attributes && p.attributes.length ? `<h3 style="margin:12px 0 6px">${t('description')}</h3>` + p.attributes.map(a => `<div class="meta">${esc(a.label_ar)}: <b>${esc(a.text_value ?? a.number_value ?? '')}</b></div>`).join('') : ''}
       <h3 style="margin:14px 0 6px">${t('offers')} (${p.offers.length})</h3>
       ${p.offers.map(o => `<div class="card" style="margin-bottom:8px"><b>${esc(o.company_ar)}</b> — <span class="price">${fmt(o.price)} ${esc(o.currency)}</span><div class="meta">MOQ ${o.moq} · ${t('stock') || 'Stock'} ${o.stock_qty} · ${esc(o.warranty || '')} · ${esc(o.delivery_place || '')}</div></div>`).join('') || `<div class="empty">${t('noResults')}</div>`}
-      <div style="margin-top:16px;text-align:end"><button class="btn btn-ghost" onclick="closeModal()">${t('close')}</button></div>`);
+      <div style="margin-top:16px;text-align:end"><button class="btn btn-ghost" data-close-modal="1">${t('close')}</button></div>`);
   } catch (e) { toast(e.message, true); }
 }
 async function vServices(v) {
@@ -227,7 +230,7 @@ async function openRfq(id) {
       ${cmp.quotes.map(q => `<div class="card" style="margin-bottom:8px"><b>${esc(q.supplier_ar)}</b> — ${t('grand')}: <span class="price">${fmt(q.totals.grand)}</span>
         <div class="meta">${t('net')} ${fmt(q.totals.net)} · ${t('vat')} ${fmt(q.totals.vat)} · ${t('shipping')} ${fmt(q.totals.shipping)} · ${t('servicesC')} ${fmt(q.totals.services)}</div>
         <button class="btn btn-primary btn-sm" data-accept="${q.id}">${t('accept')}</button></div>`).join('') || `<div class="empty">${t('noResults')}</div>`}
-      <div style="margin-top:16px;text-align:end"><button class="btn btn-ghost" onclick="closeModal()">${t('close')}</button></div>`);
+      <div style="margin-top:16px;text-align:end"><button class="btn btn-ghost" data-close-modal="1">${t('close')}</button></div>`);
     document.querySelectorAll('[data-accept]').forEach(b => b.addEventListener('click', async () => {
       try { await api('POST', `/quotes/${b.dataset.accept}/accept`, {}); closeModal(); toast(t('created')); render(); }
       catch (e) { toast(e.message, true); }
