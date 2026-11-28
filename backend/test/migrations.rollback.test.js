@@ -57,12 +57,25 @@ test('migrations: no migration deletes or rewrites data (expand/contract, expand
   }
 });
 
-test('migrations: the previous release still serves traffic on today\'s schema', async () => {
+test('migrations: the previous release still serves traffic on today\'s schema', async (t) => {
   let previousHead;
   try {
     previousHead = git(`rev-parse --verify ${PREVIOUS_RELEASE}^{commit}`).trim();
   } catch {
-    assert.fail(`${PREVIOUS_RELEASE} is not reachable; this back-compat test cannot run`);
+    // actions/checkout fetches a single commit by default, so the previous
+    // release is genuinely absent from a shallow clone. Failing here would make
+    // the suite red for a reason that is not a defect; passing silently would
+    // claim coverage that does not exist. So it is reported as a SKIP with the
+    // reason, and `ci.yml` checks out full history for this job so the skip does
+    // not happen there. Verified: a --depth 1 clone cannot resolve 81084a4.
+    if (process.env.REQUIRE_ROLLBACK_TEST === '1') {
+      assert.fail(`${PREVIOUS_RELEASE} is unreachable and REQUIRE_ROLLBACK_TEST=1: full history was requested`);
+    }
+    // node:test marks a test with t.skip() but STILL runs the rest of the body,
+    // so the skip must be followed by an unconditional return (verified: without
+    // it the test failed instead of skipping).
+    t.skip(`${PREVIOUS_RELEASE} is not in this clone (shallow checkout) — CI sets REQUIRE_ROLLBACK_TEST=1 so this cannot be skipped`);
+    return;
   }
   assert.ok(previousHead.length === 40);
 

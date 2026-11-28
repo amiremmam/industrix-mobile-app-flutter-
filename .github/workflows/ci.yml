@@ -20,6 +20,10 @@ jobs:
         working-directory: backend
     steps:
       - uses: actions/checkout@v5
+        with:
+          # Full history: the rollback test extracts the previous release
+          # (81084a4) from git. A depth-1 checkout cannot see it.
+          fetch-depth: 0
 
       - uses: actions/setup-node@v5
         with:
@@ -102,6 +106,10 @@ jobs:
       LOG_LEVEL: warn
     steps:
       - uses: actions/checkout@v5
+        with:
+          # Full history: the rollback test extracts the previous release
+          # (81084a4) from git. A depth-1 checkout cannot see it.
+          fetch-depth: 0
 
       - uses: actions/setup-node@v5
         with:
@@ -110,6 +118,9 @@ jobs:
           cache-dependency-path: backend/package-lock.json
 
       - run: npm ci
+
+      - name: Require the rollback test to actually run (not skip)
+        run: echo "REQUIRE_ROLLBACK_TEST=1" >> "$GITHUB_ENV"
 
       - name: Wait for PostgreSQL and prove it is the managed-style server
         run: |
