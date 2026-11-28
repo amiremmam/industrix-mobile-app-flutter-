@@ -1,14 +1,12 @@
 # INDUSTRIX — single status document
 
-**Last updated:** 2026-11-28 (sixth pass: OTP hash, Docker in CI, restore drill, rollback test)
+**Last updated:** 2026-11-28 (seventh pass: repository published, CI restored, three fresh-clone defects fixed)
 **Branch of record:** `arena/0ea29feb-industrix-mobile-app-flutter`
-**Commit of record (verified):** `2c1c36e` · **CI run:** `46143073302` (all four jobs green)
-**Unverified work on top of it:** `efe14f1` (web Firebase bridge), `a898149`
-(Flutter carrier booking). Their CI runs **did not execute**: GitHub refused to
-start every job with *"recent account payments have failed or your spending limit
-needs to be increased"* (run `46143976267`, retried twice). Those two commits are
-**code exists + passed locally where possible**, nothing more. **pending owner
-action: restore GitHub Actions billing**, then re-run.
+**Commit of record (verified):** `73526c9` · **CI run:** `46150626387` — **all four jobs green**
+(Backend SQLite+PG parity, Backend on a real PostgreSQL 16 service incl. the
+restore drill, Docker build/boot/fail-closed, Flutter analyze+tests+dev APK).
+**Repository visibility:** public since 2026-11-28, so Actions minutes are free
+and CI runs on every push again.
 
 **Read this instead of trusting any other summary.** `docs/05-roadmap-and-phases.md`
 holds the phase table; this file holds the *truth* about each claim.
@@ -49,7 +47,7 @@ resources this work does not have. Nothing below records them as done.
 
 | Area | Status | Where the evidence is |
 |---|---|---|
-| Backend API (`/api/v1`) | **passed CI** — 129 tests on SQLite (118 before the fifth pass) | `Backend (SQLite + PostgreSQL parity)` |
+| Backend API (`/api/v1`) | **passed CI** — 133 tests on SQLite (118 before the fifth pass) | `Backend (SQLite + PostgreSQL parity)` |
 | PostgreSQL portability | **passed CI** — 37 tests on a real PG 16.4 server, run twice against one database; 42/42 on PGlite locally | `Backend on a real PostgreSQL 16 service` |
 | Migrations | **passed CI** — apply to empty DB, then `0 applied, 6 skipped` | same job, step 7 |
 | Seed | **passed CI** — re-runnable, imports 0 nodes on second run | same job, step 8 |
@@ -92,7 +90,7 @@ resources this work does not have. Nothing below records them as done.
 
 ## Security findings from this run
 
-**Thirty-eight defects** were found and fixed — ten in the first pass, seven more
+**Forty-one defects** were found and fixed — ten in the first pass, seven more
 after an external read-only audit of `f54a3bb`, six more from a second audit aimed
 at shipping and delivery, six more from a third audit of the Flutter client, and
 eight more from a fourth audit aimed at authentication and data exposure.
@@ -184,6 +182,27 @@ this repo and is now genuinely closed here):
     with `projectShipment()` on all six read paths; the test that proves it fails
     against the previous code.
 
+**Seventh pass** — three defects found by CI the moment it ran again after the
+repository was published. All three were mine, introduced in the work above, and
+none could be seen without a real CI run (`flutter analyze` and the PostgreSQL
+job do not exist in this sandbox):
+
+39. `nextStatus` was declared `static` on the private `_ShipmentActionsSheetState`
+    class, so `ShipmentActionsSheet.nextStatus` did not exist — three
+    `undefined_method` errors in both the app and its test
+40. the carrier directory was fetched with `TradingRepository.companies()`, which
+    does not exist; `companies()` lives on `CatalogRepository`
+41. untracking `industrix.db` silently removed the 654 taxonomy nodes and 271
+    brands that `db/seed.js` imported from it, so **every fresh clone and every
+    CI run lost its catalogue** (`expected >=15 taxonomy nodes, got 0`). Fixed by
+    committing `backend/db/legacy-fixture.db` (112 KB, three tables, no users, no
+    hashes, no company contacts) with the full local database still preferred
+    when present.
+
+A fourth failure was a test defect, not a product defect: `webauth.test.js` set
+`DATABASE_PATH` but never deleted `DATABASE_URL`, so under CI it ran against the
+shared seeded PostgreSQL database instead of its own fixture.
+
 Items 11–24 are covered by `backend/test/isolation.test.js` (now 34 cases), which
 asserts the **database side effect** as well as the HTTP status, and which builds
 its own companies per scenario rather than reusing demo accounts.
@@ -236,10 +255,10 @@ vulnerabilities".
 
 ## Owner actions required before any "ready" claim
 
-0. **Restore GitHub Actions billing.** Every job has been refused since run
-   `46143976267` ("recent account payments have failed or your spending limit
-   needs to be increased"), so `efe14f1` and `a898149` are unverified. Nothing
-   further can be proven in CI until this is resolved.
+0. ~~Restore GitHub Actions billing.~~ **Resolved by making the repository public**
+   (free minutes). CI ran again and immediately found three defects — see the
+   seventh pass below. Still the owner's call: whether to rewrite history to
+   remove `industrix.db` from earlier commits.
 1. Decide what happens to the tracked `industrix.db` (owner, history cleaning,
    `gitignore`) and who signs in to web/admin before `AUTH_MODE=firebase` is live.
 1. Provision two managed PostgreSQL instances (staging, production).
