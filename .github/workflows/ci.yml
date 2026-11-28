@@ -137,6 +137,96 @@ jobs:
           npm run test:pg
           npm run test:pg
 
+      # ── Restore drill ────────────────────────────────────────────────────────
+      # docs/phase-8-acceptance-report.md has recorded "A restore was actually
+      # executed: NOT EXECUTED" since the day it was written. This runs it.
+      #
+      # What it proves: a logical dump of the migrated+seeded database restores
+      # into a brand-new database, with every table's row count identical, the
+      # foreign keys and indexes present, and the application able to serve reads
+      # from the restored copy.
+      #
+      # What it does NOT prove: point-in-time recovery, WAL archiving, physical
+      # backup, cross-region durability or the managed provider's retention. Those
+      # need the owner's cloud account and stay open.
+      - name: Restore drill — dump, restore into a new database, verify, serve
+        run: |
+          set -euo pipefail
+          export PGPASSWORD='ci-only-not-a-secret'
+          SRC='industrix'
+          DST='industrix_restored'
+          PGHOST=127.0.0.1
+          export PGHOST
+
+          echo "--- 1. dump the migrated and seeded database (custom format) ---"
+          pg_dump --format=custom --no-owner --no-privileges \
+            --dbname "$SRC" --file /tmp/industrix.dump
+          ls -l /tmp/industrix.dump
+
+          echo "--- 2. create an empty target database ---"
+          psql -U industrix -d postgres -v ON_ERROR_STOP=1 -c "DROP DATABASE IF EXISTS $DST"
+          psql -U industrix -d postgres -v ON_ERROR_STOP=1 -c "CREATE DATABASE $DST"
+
+          echo "--- 3. restore it ---"
+          pg_restore --no-owner --no-privileges --dbname "$DST" --exit-on-error /tmp/industrix.dump
+          echo "restore completed"
+
+          echo "--- 4. compare every table's row count, both ways ---"
+          COUNT_SQL="SELECT table_name FROM information_schema.tables
+                     WHERE table_schema='public' AND table_type='BASE TABLE' ORDER BY 1;"
+          psql -U industrix -d "$SRC" -At -c "$COUNT_SQL" > /tmp/tables.txt
+          wc -l < /tmp/tables.txt | xargs echo "tables in source:"
+          MISMATCH=0
+          while read -r t; do
+            A=$(psql -U industrix -d "$SRC" -At -c "SELECT COUNT(*) FROM \"$t\"")
+            B=$(psql -U industrix -d "$DST" -At -c "SELECT COUNT(*) FROM \"$t\"")
+            if [ "$A" != "$B" ]; then
+              echo "::error::table $t differs after restore: source=$A restored=$B"
+              MISMATCH=$((MISMATCH+1))
+            fi
+            if [ "$A" -gt 0 ]; then echo "$t: $A -> $B"; fi
+          done < /tmp/tables.txt
+          test "$MISMATCH" -eq 0 || { echo "::error::$MISMATCH tables differ after restore"; exit 1; }
+
+          echo "--- 5. the restored database has its keys, indexes and constraints ---"
+          psql -U industrix -d "$SRC" -At -c "SELECT COUNT(*) FROM pg_constraint WHERE connamespace='public'::regnamespace" > /tmp/c1
+          psql -U industrix -d "$DST" -At -c "SELECT COUNT(*) FROM pg_constraint WHERE connamespace='public'::regnamespace" > /tmp/c2
+          psql -U industrix -d "$SRC" -At -c "SELECT COUNT(*) FROM pg_indexes WHERE schemaname='public'" > /tmp/i1
+          psql -U industrix -d "$DST" -At -c "SELECT COUNT(*) FROM pg_indexes WHERE schemaname='public'" > /tmp/i2
+          echo "constraints: $(cat /tmp/c1) -> $(cat /tmp/c2)"
+          echo "indexes:     $(cat /tmp/i1) -> $(cat /tmp/i2)"
+          test "$(cat /tmp/c1)" = "$(cat /tmp/c2)" || { echo "::error::constraints were lost in the restore"; exit 1; }
+          test "$(cat /tmp/i1)" = "$(cat /tmp/i2)" || { echo "::error::indexes were lost in the restore"; exit 1; }
+
+          echo "--- 6. referential integrity survives (no orphan is silently created) ---"
+          VIOLATIONS=$(psql -U industrix -d "$DST" -At -c "
+            SELECT COUNT(*) FROM order_items oi LEFT JOIN orders o ON o.id = oi.order_id WHERE o.id IS NULL")
+          echo "order_items orphans: $VIOLATIONS"
+          test "$VIOLATIONS" -eq 0 || { echo "::error::the restore produced orphaned rows"; exit 1; }
+
+          echo "--- 7. the application serves reads from the RESTORED database ---"
+          PORT=4056 DATABASE_URL="postgres://industrix:ci-only-not-a-secret@127.0.0.1:5432/$DST" \
+            node src/server.js > /tmp/restored.log 2>&1 &
+          APP=$!
+          for i in $(seq 1 60); do
+            curl -fsS http://127.0.0.1:4056/api/v1/health >/dev/null 2>&1 && break
+            kill -0 $APP 2>/dev/null || break
+            sleep 1
+          done
+          READY=$(curl -sS -o /tmp/r.json -w '%{http_code}' http://127.0.0.1:4056/api/v1/ready || true)
+          echo "ready on restored db: $READY"; cat /tmp/r.json; echo
+          test "$READY" = "200" || { echo "::error::the restored database is not usable by the app"; cat /tmp/restored.log; kill $APP 2>/dev/null; exit 1; }
+          PROD=$(curl -sS http://127.0.0.1:4056/api/v1/products?limit=1)
+          echo "products from restored db: $PROD" | head -c 300; echo
+          echo "$PROD" | grep -q '"data":\[{' || { echo "::error::no products came back from the restored database"; kill $APP 2>/dev/null; exit 1; }
+          kill $APP 2>/dev/null || true
+
+          echo "--- 8. roll back to the previous revision = DROP the new database ---"
+          # This is the documented recovery step: the old revision keeps using the
+          # untouched source database, so an app rollback is a no-op for the schema.
+          psql -U industrix -d postgres -v ON_ERROR_STOP=1 -c "DROP DATABASE $DST"
+          echo "restore drill complete: dump -> restore -> verified -> served -> cleaned up"
+
       - name: Data survives a backend restart (live HTTP read-back)
         run: |
           set -euo pipefail
