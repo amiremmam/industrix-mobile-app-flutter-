@@ -28,13 +28,27 @@ before(async () => {
   execSync('node db/migrate.js', { cwd: backendDir, env, stdio: 'pipe' });
   execSync('node db/seed.js', { cwd: backendDir, env, stdio: 'pipe' });
   child = spawn(process.execPath, ['src/server.js'], { cwd: backendDir, env, stdio: 'pipe' });
-  await new Promise((resolve, reject) => {
-    const timer = setTimeout(() => reject(new Error('server did not start')), 20000);
-    child.stdout.on('data', (d) => {
-      if (d.toString().includes('listening')) { clearTimeout(timer); resolve(); }
-    });
-    child.stderr.on('data', (d) => { if (/Refusing to start/.test(d.toString())) { clearTimeout(timer); reject(new Error(d.toString())); } });
-  });
+
+  // Readiness is proven by the API answering, not by a log line: log output is
+  // filtered by LOG_LEVEL and must never be a test dependency.
+  let output = '';
+  child.stdout.on('data', (d) => { output += d.toString(); });
+  child.stderr.on('data', (d) => { output += d.toString(); });
+  child.on('exit', (code) => { output += `\n[server exited ${code}]`; });
+
+  const deadline = Date.now() + 25000;
+  for (;;) {
+    if (/Refusing to start/.test(output)) throw new Error(output);
+    if (/EADDRINUSE/.test(output)) throw new Error(`port ${env.PORT} is already in use:\n${output}`);
+    try {
+      const res = await fetch(`http://127.0.0.1:${env.PORT}/api/v1/health`);
+      if (res.ok) break;
+    } catch {
+      // Not listening yet.
+    }
+    if (Date.now() > deadline) throw new Error(`server did not start within 25s:\n${output}`);
+    await new Promise((r) => setTimeout(r, 250));
+  }
 });
 
 after(() => {

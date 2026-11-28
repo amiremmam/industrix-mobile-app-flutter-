@@ -110,18 +110,29 @@ jobs:
 
       # Infos are allowed (a newer Flutter may flag deprecations we cannot fix
       # yet); warnings and errors fail the build.
+      # Every error/warning is echoed as an annotation twice (first and last
+      # lines) because only a handful of annotations survive per check run.
       - name: Analyze
         run: |
           set +e
           flutter analyze --no-fatal-infos > analyze.txt 2>&1
           code=$?
           set -e
-          cat analyze.txt
+          grep -aE "error •|warning •" analyze.txt | head -n 20 > issues.txt || true
+          head -n 5 issues.txt | while IFS= read -r line; do
+            echo "::error title=analyze::$(printf '%s' "$line" | tr -d '\r' | cut -c1-900)"
+          done
+          tail -n 5 issues.txt | while IFS= read -r line; do
+            echo "::error title=analyze-tail::$(printf '%s' "$line" | tr -d '\r' | cut -c1-900)"
+          done
+          tail -n 3 analyze.txt | while IFS= read -r line; do
+            echo "::error title=analyze-summary::$(printf '%s' "$line" | tr -d '\r' | cut -c1-900)"
+          done
           { echo '### flutter analyze'; echo '```'; cat analyze.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
           exit $code
 
       - name: Upload analyze report
-        if: always()
+        if: always() && hashFiles('mobile/analyze.txt') != ''
         uses: actions/upload-artifact@v4
         with:
           name: flutter-analyze
@@ -135,11 +146,18 @@ jobs:
           code=$?
           set -e
           tail -n 120 test.log
+          # Failure lines first (they name the test), then the assertion detail.
+          grep -aE "^\s*[0-9]+:[0-9]+ .*\[E\]|Failed|Expected:|Actual:|EXCEPTION|Error:" test.log | head -n 5 | while IFS= read -r line; do
+            echo "::error title=test::$(printf '%s' "$line" | tr -d '\r' | cut -c1-900)"
+          done
+          grep -aE "^\s*[0-9]+:[0-9]+ .*\[E\]|Failed|Expected:|Actual:|EXCEPTION|Error:" test.log | tail -n 5 | while IFS= read -r line; do
+            echo "::error title=test-tail::$(printf '%s' "$line" | tr -d '\r' | cut -c1-900)"
+          done
           { echo '### flutter test'; echo '```'; tail -n 80 test.log; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
           exit $code
 
       - name: Upload test report
-        if: always()
+        if: always() && hashFiles('mobile/test.log') != ''
         uses: actions/upload-artifact@v4
         with:
           name: flutter-test
