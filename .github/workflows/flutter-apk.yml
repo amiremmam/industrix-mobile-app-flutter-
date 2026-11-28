@@ -130,28 +130,29 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           SHA: ${{ github.sha }}
+          REPO: ${{ github.repository }}
         run: |
-          TAG="apk-\${SHA::7}"
+          set +e
+          TAG="apk-${SHA::7}"
           ls -lh apk
-          # A short, factual note: what was built and from which commit.
           cat > notes.md <<EOF2
-          INDUSTRIX Flutter APK built from commit \`\${SHA}\` by GitHub Actions.
+          INDUSTRIX Flutter APK built from commit ${SHA} by GitHub Actions.
 
-          - \`industrix-arm64-v8a.apk\` — most modern Android phones (recommended)
-          - \`industrix-armeabi-v7a.apk\` — older 32-bit devices
-          - \`industrix-x86_64.apk\` — emulators
-          - \`SHA256SUMS.txt\` — integrity checksums
+          - industrix-arm64-v8a.apk - modern Android phones (recommended)
+          - industrix-armeabi-v7a.apk - older 32-bit devices
+          - industrix-x86_64.apk - emulators
+          - SHA256SUMS.txt - integrity checksums
 
-          Signed with the Flutter debug keystore: **installable for testing, not a store build.**
-          Point the app at your API with \`--dart-define=API_BASE_URL=...\`.
+          Signed with the Flutter debug keystore: installable for testing, not a store build.
           EOF2
-          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            gh release upload "$TAG" apk/*.apk apk/SHA256SUMS.txt --repo "$GITHUB_REPOSITORY" --clobber
+          if gh release view "$TAG" --repo "$REPO" >/dev/null 2>&1; then
+            gh release upload "$TAG" apk/industrix-arm64-v8a.apk apk/industrix-armeabi-v7a.apk apk/industrix-x86_64.apk apk/SHA256SUMS.txt --repo "$REPO" --clobber
           else
-            gh release create "$TAG" apk/*.apk apk/SHA256SUMS.txt \
-              --repo "$GITHUB_REPOSITORY" \
-              --title "INDUSTRIX APK \${SHA::7}" \
-              --notes-file notes.md \
-              --prerelease
+            gh release create "$TAG" apk/industrix-arm64-v8a.apk apk/industrix-armeabi-v7a.apk apk/industrix-x86_64.apk apk/SHA256SUMS.txt --repo "$REPO" --title "INDUSTRIX APK ${SHA::7}" --notes-file notes.md --prerelease
           fi
-          gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json url --jq .url
+          code=$?
+          gh release view "$TAG" --repo "$REPO" --json url,assets --jq '.url, (.assets[]|.name+" "+(.size|tostring))' > release.txt 2>&1
+          cat release.txt
+          { echo '### Release (exit '"$code"')'; echo '```'; cat release.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          head -n 3 release.txt | while IFS= read -r line; do echo "::notice title=release::${line}"; done
+          exit $code
