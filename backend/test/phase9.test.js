@@ -67,18 +67,27 @@ test('pagination: limit is capped and total is accurate', async () => {
   assert.ok(r.json.total >= r.json.data.length);
 });
 
-test('files: upload validates type; download requires auth', async () => {
+test('files: upload validates content; download requires auth', async () => {
   const factory = await login('factory@demo.local', 'Factory123!');
+  // Text/plain is no longer accepted: documents must have a verifiable signature
+  // (see test/files.test.js) so a renamed executable cannot slip through.
+  const plainFd = new FormData();
+  plainFd.append('file', new Blob(['hello'], { type: 'text/plain' }), 'note.txt');
+  const plain = await fetch(base + '/files', { method: 'POST', headers: { Authorization: `Bearer ${factory.accessToken}` }, body: plainFd });
+  assert.equal(plain.status, 400, 'plain text is not an allowed document type');
+
   const fd = new FormData();
-  fd.append('file', new Blob(['hello'], { type: 'text/plain' }), 'note.txt');
+  fd.append('file', new Blob([Buffer.from('%PDF-1.7\ntest\n%%EOF\n')], { type: 'application/pdf' }), 'note.pdf');
   const up = await fetch(base + '/files', { method: 'POST', headers: { Authorization: `Bearer ${factory.accessToken}` }, body: fd });
   const upText = await up.text();
   assert.equal(up.status, 201, upText);
   assert.ok(JSON.parse(upText).data.id);
+
   const badFd = new FormData();
   badFd.append('file', new Blob(['MZ'], { type: 'application/x-msdownload' }), 'evil.exe');
   const bad = await fetch(base + '/files', { method: 'POST', headers: { Authorization: `Bearer ${factory.accessToken}` }, body: badFd });
   assert.equal(bad.status, 400);
+
   const noAuth = await fetch(base + '/files/1');
   assert.equal(noAuth.status, 401);
 });

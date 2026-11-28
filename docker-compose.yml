@@ -1,13 +1,22 @@
-# INDUSTRIX — local/production stack (Phase 8/10)
-# Usage: docker compose up -d postgres   # PostgreSQL for cutover testing
-#        docker compose up --build       # full stack (backend + PG)
+# INDUSTRIX — local development stack.
+#
+# Quick start (SQLite, no PostgreSQL):
+#   docker compose up --build backend
+#
+# Full stack against real PostgreSQL (recommended: this is what staging uses):
+#   docker compose --profile pg up --build
+#
+# The backend image is built from the repository root because it also serves the
+# static web + admin clients.
 services:
   postgres:
     image: postgres:16-alpine
+    profiles: ["pg"]
     environment:
       POSTGRES_DB: industrix
       POSTGRES_USER: industrix
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-change-me}
+      # Local only. Staging/production use Supabase with a secret-managed password.
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-local-dev-only}
     ports:
       - "5432:5432"
     volumes:
@@ -17,20 +26,42 @@ services:
       interval: 5s
       timeout: 3s
       retries: 10
+
   backend:
-    build: ./backend
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
     environment:
+      NODE_ENV: development
       PORT: "4000"
-      DATABASE_PATH: /data/industrix.db
-      JWT_SECRET: ${JWT_SECRET:-change-me-in-production}
-      UPLOAD_DIR: /data/uploads
+      LOG_LEVEL: debug
+      # Development fallbacks only — the production guards are not active here.
+      DATABASE_PATH: /app/backend/data/industrix.db
+      JWT_SECRET: ${JWT_SECRET:-local-development-secret-0123456789}
+      CORS_ORIGIN: ${CORS_ORIGIN:-http://localhost:4000,http://localhost:5173}
+      UPLOAD_DIR: /app/backend/data/uploads
+      STORAGE_DRIVER: local
+      AUTH_MODE: hybrid
     ports:
       - "4000:4000"
     volumes:
-      - backenddata:/data
+      - backenddata:/app/backend/data
     depends_on:
       postgres:
         condition: service_healthy
+        required: false
+
+  # One-shot: apply migrations, then demo data (development only).
+  migrate:
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+    entrypoint: ["node", "backend/db/migrate.js"]
+    environment:
+      DATABASE_PATH: /app/backend/data/industrix.db
+    volumes:
+      - backenddata:/app/backend/data
+
 volumes:
   pgdata:
   backenddata:
