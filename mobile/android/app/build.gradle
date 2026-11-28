@@ -181,8 +181,11 @@ androidComponents {
             }
         }
         // The value must be a Java string literal, so it needs its own quotes.
-        variant.buildConfigFields.put("API_BASE_URL",
-                new com.android.build.api.variant.BuildConfigField("String", "API_BASE_URL", '"' + url + '"'))
+        // Distinct field name: BuildConfigField requires an explicit value for the
+        // *application* variant, and `BuildConfig.API_BASE_URL` would collide with
+        // the same-named constant Flutter generates for `--dart-define`.
+        variant.buildConfigFields.put("IX_API_BASE_URL",
+                new com.android.build.api.variant.BuildConfigField("String", "IX_API_BASE_URL", '"' + url + '"'))
     }
 }
 
