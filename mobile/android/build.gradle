@@ -5,14 +5,6 @@ allprojects {
     }
 }
 
-// ── Firebase (FlutterFire BoM) ────────────────────────────────────────────────
-// Applied only to :app, and only when the Google Services plugin is present.
-buildscript {
-    dependencies {
-        // Keep Crashlytics/Analytics mapping uploads on the same BoM as the SDKs.
-        classpath "com.google.firebase:firebase-bom:33.5.1"
-    }
-}
 rootProject.buildDir = "../build"
 subprojects {
     project.buildDir = "${rootProject.buildDir}/${project.name}"
