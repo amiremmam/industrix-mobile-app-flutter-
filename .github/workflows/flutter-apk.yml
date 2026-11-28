@@ -140,12 +140,15 @@ jobs:
         with:
           name: industrix-apk
           path: apk
+      - name: Short tag
+        id: tag
+        run: echo "tag=apk-${GITHUB_SHA:0:7}" >> "$GITHUB_OUTPUT"
       - name: Publish GitHub release with APKs
         uses: softprops/action-gh-release@v2
         continue-on-error: true
         with:
-          tag_name: apk-${{ github.sha }}
-          name: INDUSTRIX APK ${{ github.sha }}
+          tag_name: ${{ steps.tag.outputs.tag }}
+          name: INDUSTRIX APK ${{ steps.tag.outputs.tag }}
           prerelease: true
           fail_on_unmatched_files: true
           body: |
