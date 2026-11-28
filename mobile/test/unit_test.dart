@@ -4,6 +4,7 @@ import 'package:industrix/core/api/api_client.dart';
 import 'package:industrix/core/auth/auth_repository.dart';
 import 'package:industrix/core/l10n/app_strings.dart';
 import 'package:industrix/core/storage/token_store.dart';
+import 'package:industrix/features/orders/shipment_sheets.dart';
 import 'package:industrix/core/util/formatting.dart';
 
 void main() {
@@ -106,6 +107,27 @@ void main() {
       expect(await store.read(ApiClient.refreshKey), 'second');
       await store.delete(ApiClient.refreshKey);
       expect(await store.read(ApiClient.refreshKey), isNull);
+    });
+  });
+
+  group('ShipmentActionsSheet.nextStatus', () {
+    // Mirrors the server's transition graph. The UI must offer only steps the
+    // server accepts, and must never offer `delivered` — that needs the OTP.
+    test('follows the legal graph', () {
+      expect(ShipmentActionsSheet.nextStatus('booked'), 'picked_up');
+      expect(ShipmentActionsSheet.nextStatus('picked_up'), 'in_transit');
+      expect(ShipmentActionsSheet.nextStatus('in_transit'), 'out_for_delivery');
+    });
+    test('offers nothing for terminal or unconfirmed states', () {
+      expect(ShipmentActionsSheet.nextStatus('out_for_delivery'), isNull);
+      expect(ShipmentActionsSheet.nextStatus('delivered'), isNull);
+      expect(ShipmentActionsSheet.nextStatus('cancelled'), isNull);
+      expect(ShipmentActionsSheet.nextStatus(''), isNull);
+    });
+    test('never returns the OTP-gated state', () {
+      for (final s in ['booked', 'picked_up', 'in_transit', 'out_for_delivery', 'delivered']) {
+        expect(ShipmentActionsSheet.nextStatus(s), isNot('delivered'));
+      }
     });
   });
 }

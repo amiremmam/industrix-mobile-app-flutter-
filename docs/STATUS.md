@@ -213,12 +213,14 @@ vulnerabilities".
 - **The OTP proof endpoint has no dedicated rate-limit bucket** (it shares the
   600/min general budget). Changing auth limits is a product decision, so it is
   recorded rather than silently tightened — `docs/12-performance-baseline.md` §12.2.
-- **Web and admin clients cannot sign in to a production backend.** Production
-  runs `AUTH_MODE=firebase`, and both clients still POST passwords to
-  `/auth/login` and `/auth/register`, which that mode refuses with `400`. Verified
-  against a production-mode server: password sign-in is disabled, so the browser
-  clients have no working sign-in path until they adopt the Firebase Web SDK (or a
-  reviewed alternative). Deliberately **not** fixed by relaxing `AUTH_MODE`.
+- **Web and admin production sign-in: code exists, unproven.** `AUTH_MODE=firebase`
+  is mandatory and refuses the password endpoints with `400` (verified against a
+  real production-mode server). Both clients now load one shared bridge,
+  `web/firebase-auth.js`, which signs in with the Firebase Web SDK and exchanges
+  the ID token at `/api/v1/auth/firebase`; with no public web config they say so
+  explicitly instead of failing obscurely. **Not proven:** a real Firebase project
+  accepting the sign-in — that needs the owner's web config.
+  Deliberately **not** "fixed" by relaxing `AUTH_MODE`.
 - `filePath()` returns a local disk path; it is not a signed, expiring URL.
 - Web and admin keep tokens in `localStorage`; rate limiting is per instance, not
   shared. Both are design changes, not patches, and are **unproven rather than
