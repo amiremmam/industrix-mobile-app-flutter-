@@ -1,13 +1,15 @@
 # INDUSTRIX — single status document
 
-**Last updated:** 2026-11-27 (fifth security pass)
+**Last updated:** 2026-11-28 (sixth pass: OTP hash, Docker in CI, restore drill, rollback test)
 **Branch of record:** `arena/0ea29feb-industrix-mobile-app-flutter`
-**Commit of record:** `05c9b29` · **CI run:** `46133195964` (all three jobs green)
-The fifth pass landed in `6897ab8` and failed CI on a defect in its own new test
-(`46130956743`); `f05aa81` scoped that test. `6921d40` (`46132532444`) and
-`05c9b29` (`46133195964`) are both green tree states. This header is not edited
-again for documentation-only commits: every push runs the same workflow, and the
-newest run for this branch is the one to read.
+**Commit of record (verified):** `2c1c36e` · **CI run:** `46143073302` (all four jobs green)
+**Unverified work on top of it:** `efe14f1` (web Firebase bridge), `a898149`
+(Flutter carrier booking). Their CI runs **did not execute**: GitHub refused to
+start every job with *"recent account payments have failed or your spending limit
+needs to be increased"* (run `46143976267`, retried twice). Those two commits are
+**code exists + passed locally where possible**, nothing more. **pending owner
+action: restore GitHub Actions billing**, then re-run.
+
 **Read this instead of trusting any other summary.** `docs/05-roadmap-and-phases.md`
 holds the phase table; this file holds the *truth* about each claim.
 
@@ -234,7 +236,11 @@ vulnerabilities".
 
 ## Owner actions required before any "ready" claim
 
-0. Decide what happens to the tracked `industrix.db` (owner, history cleaning,
+0. **Restore GitHub Actions billing.** Every job has been refused since run
+   `46143976267` ("recent account payments have failed or your spending limit
+   needs to be increased"), so `efe14f1` and `a898149` are unverified. Nothing
+   further can be proven in CI until this is resolved.
+1. Decide what happens to the tracked `industrix.db` (owner, history cleaning,
    `gitignore`) and who signs in to web/admin before `AUTH_MODE=firebase` is live.
 1. Provision two managed PostgreSQL instances (staging, production).
 2. Create GitHub Environments `staging` and `production`; enable required reviewers
