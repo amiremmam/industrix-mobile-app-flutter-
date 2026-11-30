@@ -82,6 +82,15 @@ MockClient _mock({int loginStatus = 200, bool healthy = true}) {
   });
 }
 
+/// Every string the widget tree currently contains, for diagnosing a failed finder.
+String _allTexts(WidgetTester tester) {
+  final out = <String>[];
+  for (final e in tester.allWidgets) {
+    if (e is Text && e.data != null) out.add(e.data!);
+  }
+  return out.join(' | ');
+}
+
 /// Deterministic stand-in for Firebase.
 class FakeAuthGateway implements AuthGateway {
   FakeAuthGateway({
@@ -439,8 +448,12 @@ void _shipmentLegsSheetTests() {
     ));
     await tester.pumpAndSettle();
     // Exactly one "your goods are here", on the second leg.
+    //
+    // The diagnostic carries the full rendered text tree: a missing string here could
+    // mean a wrong key, an empty list, or a sheet with no height, and guessing between
+    // them is how a CI cycle gets wasted.
     expect(find.text('الشحنة هنا الآن'), findsOneWidget,
-        reason: 'visible: ${_visibleTexts(tester)}');
+        reason: 'visible: ${_visibleTexts(tester)} | all text: ${_allTexts(tester)}');
     // And the hub is named as the reason for the stop.
     expect(find.textContaining('عبر مركز تجميع'), findsOneWidget,
         reason: 'visible: ${_visibleTexts(tester)}');
