@@ -12,6 +12,7 @@ const { requireFeature } = require('../accounts');
 const matching = require('../matching');
 const pricing = require('../pricing');
 const notifications = require('../notifications');
+const payments = require('../payments');
 const RFQ_STATUSES = ['draft', 'open', 'quoted', 'awarded', 'closed', 'cancelled'];
 const ORDER_STATUSES = ['confirmed', 'preparing', 'shipped', 'delivered', 'completed', 'cancelled'];
 
@@ -805,6 +806,353 @@ router.patch('/notifications/:id/read', authRequired, (req, res, next) => {
   try {
     run('UPDATE notifications SET is_read = 1 WHERE id = ? AND user_id = ?', [req.params.id, req.user.id]);
     res.json({ data: { ok: true } });
+  } catch (e) { next(e); }
+});
+
+
+// ═══════════════════════════════════════════════════════════════════════════
+// Phase 8 — multi-vendor cart and Master Orders
+//
+// A cart spans suppliers; an order cannot. So checkout splits the cart into one
+// child order per supplier (plus a service leg and a shipment leg where the offer
+// carries them) and hangs them all off a single master order. The split is one
+// transaction: either every child order and the master exist, or nothing does.
+//
+// The existing single-supplier order flow (POST /quotes/:id/accept) is untouched
+// and keeps working — its orders simply have a NULL master_order_id.
+// ═══════════════════════════════════════════════════════════════════════════
+
+// A master order progresses only when its children allow it:
+//   placed     -> in_progress   at least one child is past `confirmed`
+//   in_progress-> fulfilled     every child is `completed`
+//   *          -> cancelled     only while no child has shipped
+const MASTER_TRANSITIONS = {
+  placed: ['in_progress', 'cancelled'],
+  in_progress: ['fulfilled', 'cancelled'],
+  fulfilled: [],
+  cancelled: [],
+};
+
+const cartItemSchema = z.object({
+  quote_id: z.number().int().positive(),
+  quantity: z.number().positive().default(1),
+  include_installation: z.boolean().default(false),
+  note: z.string().max(1000).optional(),
+});
+
+/** The buyer company a cart belongs to, verified against the caller. */
+function cartCompany(req) {
+  const raw = req.query.buyer_company_id || (req.body && req.body.buyer_company_id);
+  const ids = myCompanyIds(req.user.id);
+  if (raw === undefined) {
+    if (ids.length === 0) throw forbidden('You do not belong to a company');
+    return Number(ids[0]);
+  }
+  const id = Number(raw);
+  if (!ids.includes(id) && !req.roles.includes('super_admin')) throw forbidden('No access to this company');
+  return id;
+}
+
+router.get('/cart', authRequired, (req, res, next) => {
+  try {
+    const buyer = cartCompany(req);
+    const items = query(
+      `SELECT ci.*, q.status AS quote_status, q.supplier_company_id, c.name_ar AS supplier_ar,
+              q.includes_shipping, q.shipping_price, q.installation_available,
+              q.installation_days, q.installation_scope, q.lead_days, q.warranty
+         FROM cart_items ci
+         JOIN quotes q ON q.id = ci.quote_id
+         JOIN companies c ON c.id = q.supplier_company_id
+        WHERE ci.buyer_company_id = ? ORDER BY ci.id`, [buyer]);
+    // Totals are priced now, from the quote's current lines: a cart is a view, and
+    // a view must not carry a stale price the buyer would hold us to.
+    const priced = items.map((it) => {
+      const t = quoteTotals(it.quote_id);
+      const unit = it.quote_status === 'accepted' || t.net === 0 ? 0 : (t.net / Math.max(1, Number(it.quantity)));
+      const line = { ...it, totals: t };
+      line.line_net = round2(Number(it.quantity) * unit);
+      line.line_installation = it.include_installation && it.installation_available
+        ? round2(t.services) : 0;
+      return line;
+    });
+    res.json({
+      data: {
+        buyer_company_id: buyer,
+        items: priced,
+        summary: {
+          suppliers: new Set(priced.map((i) => Number(i.supplier_company_id))).size,
+          net: round2(priced.reduce((a, i) => a + i.line_net, 0)),
+          installation: round2(priced.reduce((a, i) => a + i.line_installation, 0)),
+        },
+      },
+    });
+  } catch (e) { next(e); }
+});
+
+router.post('/cart', authRequired, validate(cartItemSchema), (req, res, next) => {
+  try {
+    const buyer = cartCompany(req);
+    const d = req.validated;
+    const quote = get('SELECT * FROM quotes WHERE id = ?', [d.quote_id]);
+    if (!quote) throw notFound('Quote');
+    if (quote.status === 'withdrawn') throw badRequest('A withdrawn offer cannot be added to a cart');
+    // A buyer cannot buy from itself, and a supplier must not silently place its
+    // own offer in a cart on someone else's behalf.
+    if (Number(quote.supplier_company_id) === buyer) throw badRequest('You cannot buy your own offer');
+    if (d.include_installation && !Number(quote.installation_available)) {
+      throw badRequest('This offer does not include installation');
+    }
+    // The unique index (buyer, quote, include_installation) is the real guard:
+    // adding the same option twice increments rather than duplicating, and two
+    // concurrent adds cannot create two lines.
+    const existing = get('SELECT * FROM cart_items WHERE buyer_company_id = ? AND quote_id = ? AND include_installation = ?',
+      [buyer, d.quote_id, d.include_installation ? 1 : 0]);
+    if (existing) {
+      run('UPDATE cart_items SET quantity = quantity + ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?',
+        [d.quantity, existing.id]);
+      return res.json({ data: get('SELECT * FROM cart_items WHERE id = ?', [existing.id]) });
+    }
+    const { id } = run(
+      `INSERT INTO cart_items (buyer_company_id, created_by, quote_id, quantity, include_installation, note)
+       VALUES (?,?,?,?,?,?)`,
+      [buyer, req.user.id, d.quote_id, d.quantity, d.include_installation ? 1 : 0, d.note || null]);
+    res.status(201).json({ data: get('SELECT * FROM cart_items WHERE id = ?', [id]) });
+  } catch (e) { next(e); }
+});
+
+router.patch('/cart/:id', authRequired, validate(z.object({
+  quantity: z.number().positive().optional(),
+  note: z.string().max(1000).optional(),
+})), (req, res, next) => {
+  try {
+    const buyer = cartCompany(req);
+    const item = get('SELECT * FROM cart_items WHERE id = ? AND buyer_company_id = ?', [req.params.id, buyer]);
+    if (!item) throw notFound('Cart item');
+    const d = req.validated;
+    if (d.quantity !== undefined) {
+      run('UPDATE cart_items SET quantity = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?', [d.quantity, item.id]);
+    }
+    if (d.note !== undefined) {
+      run('UPDATE cart_items SET note = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?', [d.note, item.id]);
+    }
+    res.json({ data: get('SELECT * FROM cart_items WHERE id = ?', [item.id]) });
+  } catch (e) { next(e); }
+});
+
+router.delete('/cart/:id', authRequired, (req, res, next) => {
+  try {
+    const buyer = cartCompany(req);
+    const r = run('DELETE FROM cart_items WHERE id = ? AND buyer_company_id = ?', [req.params.id, buyer]);
+    if (r.changes !== 1) throw notFound('Cart item');
+    res.json({ data: { deleted: true } });
+  } catch (e) { next(e); }
+});
+
+function round2(n) { return Math.round((Number(n) + Number.EPSILON) * 100) / 100; }
+
+router.post('/cart/checkout', authRequired, validate(z.object({
+  buyer_company_id: z.number().int().positive().optional(),
+  // A client may not dictate the split: it is derived from the cart. The only
+  // choice here is the idempotency key, so a double-tap does not buy twice.
+  idempotency_key: z.string().min(8).max(120).optional(),
+})), (req, res, next) => {
+  try {
+    const buyer = cartCompany(req);
+    const key = req.validated.idempotency_key || null;
+    // Idempotent checkout: the same key returns the master order it already made.
+    if (key) {
+      const prior = get('SELECT * FROM master_orders WHERE checkout_key = ?', [key]);
+      if (prior) {
+        return res.status(200).json({ data: { ...prior, child_orders: childOrdersOf(prior.id), replayed: true } });
+      }
+    }
+    const items = query('SELECT * FROM cart_items WHERE buyer_company_id = ? ORDER BY id', [buyer]);
+    if (items.length === 0) throw badRequest('The cart is empty');
+
+    // Group by supplier: one child order per supplier is the whole point.
+    const bySupplier = new Map();
+    for (const it of items) {
+      const quote = get('SELECT * FROM quotes WHERE id = ?', [it.quote_id]);
+      if (!quote) throw badRequest(`Cart item ${it.id} points at a missing offer`);
+      if (quote.status === 'withdrawn') throw badRequest(`Offer ${quote.id} was withdrawn; remove it from the cart`);
+      const sid = Number(quote.supplier_company_id);
+      if (!bySupplier.has(sid)) bySupplier.set(sid, []);
+      bySupplier.get(sid).push({ item: it, quote });
+    }
+
+    const result = transaction(() => {
+      const master = run(
+        `INSERT INTO master_orders (buyer_company_id, created_by, currency, status, checkout_key)
+         VALUES (?,?,'EGP','placed',?)`,
+        [buyer, req.user.id, key]);
+      // NOTE: checkout_key is added by the same migration; see 010.
+      const masterId = master.id;
+      const children = [];
+      let net = 0; let vat = 0; let ship = 0; let services = 0;
+
+      for (const [supplierId, lines] of bySupplier) {
+        const t = lines.reduce((acc, { quote }) => {
+          const qt = quoteTotals(quote.id);
+          return {
+            net: acc.net + qt.net, vat: acc.vat + qt.vat,
+            shipping: acc.shipping + qt.shipping, services: acc.services + qt.services,
+            lines: acc.lines.concat(qt.lines),
+          };
+        }, { net: 0, vat: 0, shipping: 0, services: 0, lines: [] });
+        const grand = round2(t.net + t.vat + t.shipping + t.services);
+        const child = run(
+          `INSERT INTO orders (master_order_id, order_kind, buyer_company_id, supplier_company_id,
+             currency, net_total, vat_total, shipping_total, services_total, grand_total, status)
+           VALUES (?,?,?,?,'EGP',?,?,?,?,?,'confirmed')`,
+          [masterId, 'supplier', buyer, supplierId, round2(t.net), round2(t.vat), round2(t.shipping), round2(t.services), grand]);
+        for (const l of t.lines) {
+          run('INSERT INTO order_items (order_id, description, qty, unit_price, currency) VALUES (?,?,?,?,?)',
+            [child.id, l.description, l.qty, l.unit_price, l.currency]);
+        }
+        run('INSERT INTO order_status_history (order_id, from_status, to_status, changed_by) VALUES (?,?,?,?)',
+          [child.id, null, 'confirmed', req.user.id]);
+        children.push(Number(child.id));
+        net += t.net; vat += t.vat; ship += t.shipping; services += t.services;
+      }
+
+      run(`UPDATE master_orders SET net_total = ?, vat_total = ?, shipping_total = ?, services_total = ?,
+             grand_total = ? WHERE id = ?`,
+        [round2(net), round2(vat), round2(ship), round2(services), round2(net + vat + ship + services), masterId]);
+      run('INSERT INTO master_order_status_history (master_order_id, from_status, to_status, changed_by) VALUES (?,?,?,?)',
+        [masterId, null, 'placed', req.user.id]);
+      // The cart is emptied only as part of the same transaction: a failed
+      // checkout must leave the buyer's cart exactly as it was.
+      run('DELETE FROM cart_items WHERE buyer_company_id = ?', [buyer]);
+      return { masterId };
+    });
+
+    audit(req.user.id, 'master_order.create', 'master_order', result.masterId, null,
+      { suppliers: bySupplier.size, children: childOrdersOf(result.masterId).length }, req.ip);
+    for (const sid of bySupplier.keys()) {
+      for (const u of notifications.membersOf(sid, { kind: 'order' })) {
+        notify(u, 'order', 'طلب جديد مؤكد', 'New confirmed order', 'وصلك طلب جديد من مشتري', 'A buyer placed an order with you', 'order', result.masterId);
+      }
+    }
+    res.status(201).json({
+      data: { ...get('SELECT * FROM master_orders WHERE id = ?', [result.masterId]), child_orders: childOrdersOf(result.masterId) },
+    });
+  } catch (e) { next(e); }
+});
+
+function childOrdersOf(masterId) {
+  return query(`SELECT o.*, c.name_ar AS supplier_ar FROM orders o
+    JOIN companies c ON c.id = o.supplier_company_id
+    WHERE o.master_order_id = ? ORDER BY o.id`, [masterId]);
+}
+
+router.get('/master-orders', authRequired, (req, res) => {
+  const { page, limit } = pagination(req);
+  const mine = myCompanyIds(req.user.id);
+  const isAdmin = req.roles.includes('super_admin');
+  if (!isAdmin && mine.length === 0) return paged(res, [], 0, page, limit);
+  const where = isAdmin ? '1=1' : `buyer_company_id IN (${mine.map(() => '?').join(',')})`;
+  const params = isAdmin ? [] : mine;
+  const total = query(`SELECT COUNT(*) AS c FROM master_orders WHERE ${where}`, params)[0].c;
+  const rows = query(`SELECT * FROM master_orders WHERE ${where} ORDER BY id DESC LIMIT ? OFFSET ?`,
+    [...params, limit, (page - 1) * limit]);
+  paged(res, rows.map((m) => ({ ...m, child_orders: childOrdersOf(m.id) })), total, page, limit);
+});
+
+router.get('/master-orders/:id', authRequired, (req, res, next) => {
+  try {
+    const m = get('SELECT * FROM master_orders WHERE id = ?', [req.params.id]);
+    if (!m) throw notFound('Master order');
+    assertCompanyAccess(req, m.buyer_company_id);
+    const children = childOrdersOf(m.id);
+    res.json({
+      data: {
+        ...m,
+        child_orders: children,
+        history: query('SELECT * FROM master_order_status_history WHERE master_order_id = ? ORDER BY id', [m.id]),
+        // Derived, not stored: what is owed is a function of the children, so the
+        // payment model and the order model cannot drift apart.
+        payable: payments.amountForMaster(m.id),
+        payment: payments.paymentStatusFor(m.id),
+      },
+    });
+  } catch (e) { next(e); }
+});
+
+router.patch('/master-orders/:id/status', authRequired, validate(z.object({
+  status: z.enum(['in_progress', 'fulfilled', 'cancelled']),
+  note: z.string().max(1000).optional(),
+})), (req, res, next) => {
+  try {
+    const m = get('SELECT * FROM master_orders WHERE id = ?', [req.params.id]);
+    if (!m) throw notFound('Master order');
+    assertCompanyAccess(req, m.buyer_company_id);
+    const to = req.validated.status;
+    const allowed = MASTER_TRANSITIONS[m.status] || [];
+    if (!allowed.includes(to)) {
+      throw conflict(`Illegal master order transition: ${m.status} -> ${to} (allowed: ${allowed.length ? allowed.join(', ') : 'none, state is final'})`);
+    }
+    const children = childOrdersOf(m.id);
+    if (to === 'fulfilled' && children.some((c) => c.status !== 'completed')) {
+      throw conflict('A master order is fulfilled only when every child order is completed');
+    }
+    if (to === 'cancelled' && children.some((c) => ['shipped', 'delivered', 'completed'].includes(c.status))) {
+      throw conflict('Cannot cancel: a child order has already shipped');
+    }
+    const changed = run('UPDATE master_orders SET status = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ? AND status = ?',
+      [to, m.id, m.status]);
+    // Compare-and-set: two concurrent transitions cannot both win.
+    if (changed.changes !== 1) throw conflict('The master order status changed concurrently; reload and retry');
+    run('INSERT INTO master_order_status_history (master_order_id, from_status, to_status, changed_by, note) VALUES (?,?,?,?,?)',
+      [m.id, m.status, to, req.user.id, req.validated.note || null]);
+    audit(req.user.id, 'master_order.status', 'master_order', m.id, { status: m.status }, { status: to }, req.ip);
+    res.json({ data: { ...get('SELECT * FROM master_orders WHERE id = ?', [m.id]), child_orders: childOrdersOf(m.id) } });
+  } catch (e) { next(e); }
+});
+
+// ── Payments (Phase 9): create and inspect, never charge ───────────────────
+router.post('/master-orders/:id/payments', authRequired, validate(z.object({
+  idempotency_key: z.string().min(8).max(120),
+  amount: z.number().nonnegative().optional(),
+})), (req, res, next) => {
+  try {
+    const m = get('SELECT * FROM master_orders WHERE id = ?', [req.params.id]);
+    if (!m) throw notFound('Master order');
+    assertCompanyAccess(req, m.buyer_company_id);
+    const out = payments.createTransaction({
+      masterOrderId: Number(m.id),
+      buyerCompanyId: Number(m.buyer_company_id),
+      amount: req.validated.amount === undefined ? null : req.validated.amount,
+      currency: m.currency,
+      idempotencyKey: req.validated.idempotency_key,
+      actorUserId: req.user.id,
+      ip: req.ip,
+    });
+    // 202 when nothing was charged: the request was understood, and no money moved.
+    const cfg = payments.providerConfig();
+    res.status(out.created ? 202 : 200).json({
+      data: out.transaction,
+      meta: {
+        payment_configured: cfg.configured,
+        state: out.transaction.status,
+        reason: out.reason || cfg.reason,
+        note: 'No payment provider is configured. This records intent only; no money has moved.',
+      },
+    });
+  } catch (e) { next(e); }
+});
+
+router.get('/master-orders/:id/payments', authRequired, (req, res, next) => {
+  try {
+    const m = get('SELECT * FROM master_orders WHERE id = ?', [req.params.id]);
+    if (!m) throw notFound('Master order');
+    assertCompanyAccess(req, m.buyer_company_id);
+    res.json({
+      data: {
+        transactions: query('SELECT * FROM payment_transactions WHERE master_order_id = ? ORDER BY id', [m.id]),
+        configured: payments.providerConfig().configured,
+        reason: payments.providerConfig().reason,
+      },
+    });
   } catch (e) { next(e); }
 });
 

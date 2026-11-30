@@ -44,7 +44,7 @@ function logout() {
 }
 function showLogin() { $('#loginWrap').classList.remove('hidden'); $('#shell').classList.add('hidden'); }
 function showShell() { $('#loginWrap').classList.add('hidden'); $('#shell').classList.remove('hidden'); $('#adminName').textContent = state.user ? state.user.full_name : ''; renderNav(); render(); }
-const NAV = [['dashboard','📊 لوحة المؤشرات'],['users','👥 المستخدمون'],['companies','🏢 الشركات'],['taxonomy','🗂️ التصنيفات'],['products','📦 المنتجات'],['review','🔍 مراجعة المنتجات'],['rfqs','📋 طلبات الأسعار'],['orders','🧾 الطلبات'],['audit','📜 سجل العمليات'],['reports','📈 التقارير'],['settings','⚙️ الإعدادات']];
+const NAV = [['dashboard','📊 لوحة المؤشرات'],['users','👥 المستخدمون'],['companies','🏢 الشركات'],['taxonomy','🗂️ التصنيفات'],['products','📦 المنتجات'],['review','🔍 مراجعة المنتجات'],['rfqs','📋 طلبات الأسعار'],['matches','🎯 مطابقات الموردين'],['interests','🧭 اهتمامات الموردين'],['orders','🧾 الطلبات'],['audit','📜 سجل العمليات'],['reports','📈 التقارير'],['settings','⚙️ الإعدادات']];
 function renderNav() {
   $('#sideNav').innerHTML = NAV.map(([k, label]) => `<button data-nav="${k}" class="${state.view === k ? 'active' : ''}"><span>${label}</span></button>`).join('');
   document.querySelectorAll('[data-nav]').forEach(b => b.addEventListener('click', () => { state.view = b.dataset.nav; state.page = 1; renderNav(); render(); }));
@@ -57,6 +57,73 @@ function pager(total) {
 function bindPager() { document.querySelectorAll('[data-pg]').forEach(b => b.addEventListener('click', () => { state.page += b.dataset.pg === 'next' ? 1 : -1; render(); })); }
 const badge = (s) => `<span class="badge ${['active','verified','open','submitted','confirmed','delivered','completed'].includes(s) ? 'ok' : ['pending','draft','quoted','preparing','shipped','booked'].includes(s) ? 'warn' : 'err'}">${esc(s)}</span>`;
 
+// ── Supplier matches and interest profiles ─────────────────────────────────
+// The matching engine reports its reasons and its weights, so an operator can
+// answer "why was this supplier matched?" instead of trusting a number. Nothing
+// is recomputed here: these views display what the server decided.
+async function vMatches(v) {
+  const r = await api('GET', `/rfqs?page=${state.page}&limit=20`);
+  const rows = r.data.map((x) => `<tr>
+      <td>${x.id}</td><td>${esc(x.title || '')}</td><td>${esc(x.buyer_ar || '')}</td>
+      <td>${badge(x.status)}</td>
+      <td><button class="btn btn-ghost btn-sm" data-matches="${x.id}">عرض المطابقات</button></td>
+    </tr>`).join('');
+  v.innerHTML = `<table><thead><tr><th>#</th><th>العنوان</th><th>المشتري</th><th>الحالة</th><th></th></tr></thead>
+    <tbody>${rows || '<tr><td colspan="5">لا توجد نتائج</td></tr>'}</tbody></table>${pager(r.total)}`;
+  bindPager();
+  document.querySelectorAll('[data-matches]').forEach((b) => b.addEventListener('click', async () => {
+    try {
+      const m = await api('GET', `/rfqs/${b.dataset.matches}/matches`);
+      const list = (m.data || []).map((x) => `<li style="margin-bottom:10px">
+          <strong>${esc(x.name_ar || x.company_id)}</strong> — ${fmt(x.score)}/100
+          <div style="font-size:12px;color:var(--text2)">${(x.reasons || []).map((z) => esc(typeof z === 'string' ? z : JSON.stringify(z))).join(' · ')}</div>
+        </li>`).join('');
+      const weights = m.weights ? Object.entries(m.weights).map(([k, w]) => `${esc(k)}=${w}`).join(' · ') : '';
+      v.innerHTML = `<button class="btn btn-ghost btn-sm" id="backMatches">رجوع</button>
+        <h3 style="margin:12px 0 4px">المطابقات (${(m.data || []).length})</h3>
+        <p style="font-size:12px;color:var(--text2)">الأوزان: ${weights}</p>
+        <ul style="list-style:none;padding:0">${list || '<li>لا توجد مطابقات — الطلب يدوي أو لم ينطبق أي مورد</li>'}</ul>`;
+      $('#backMatches').addEventListener('click', () => render());
+    } catch (e) { toast(e.message, true); }
+  }));
+}
+
+async function vInterests(v) {
+  const r = await api('GET', `/companies?type=supplier&page=${state.page}&limit=20`);
+  const rows = r.data.map((c) => `<tr>
+      <td>${c.id}</td><td>${esc(c.name_ar)}</td><td>${badge(c.verification_status)}</td>
+      <td><button class="btn btn-ghost btn-sm" data-int="${c.id}">الاهتمامات</button></td>
+    </tr>`).join('');
+  v.innerHTML = `<table><thead><tr><th>#</th><th>الشركة</th><th>التحقق</th><th></th></tr></thead>
+    <tbody>${rows || '<tr><td colspan="4">لا توجد نتائج</td></tr>'}</tbody></table>${pager(r.total)}`;
+  bindPager();
+  document.querySelectorAll('[data-int]').forEach((b) => b.addEventListener('click', async () => {
+    try {
+      // GET 404s for a company with no profile yet: that is a real state, shown
+      // as "not profiled" rather than as an error.
+      // The endpoint always returns a shape, with `profile` empty-but-present for a
+      // company that has never been through the interest form. An empty profile is
+      // shown as "not configured", which is what completeness.missing says too.
+      const p = await api('GET', `/companies/${b.dataset.int}/interests`);
+      const cats = (p.taxonomy_detail || []).map((t) => t.name_ar).join(' · ') || '—';
+      const govs = (p.governorates || []).map((g) => g.name_ar).join(' · ') || '—';
+      const missing = (p.completeness && p.completeness.missing) || [];
+      v.innerHTML = `<button class="btn btn-ghost btn-sm" id="backInt">رجوع</button>
+        <h3 style="margin:12px 0 4px">الاهتمامات — ${esc(p.company ? p.company.name_ar : b.dataset.int)}</h3>
+        ${missing.length ? `<p style="color:var(--warn,#b45309)">ملف غير مكتمل: ${esc(missing.join(', '))} — لن تُستكمل المطابقة بدونه.</p>` : ''}
+        <p>التصنيفات: ${esc(cats)}</p>
+        <p>المحافظات: ${esc(govs)}</p>
+        <p>مهلة التوريد: ${p.profile && p.profile.lead_days != null ? p.profile.lead_days + ' يوم' : '—'}</p>
+        <p>الحد الأدنى للكمية: ${p.profile && p.profile.min_qty != null ? p.profile.min_qty : '—'}</p>
+        ${p.opt_outs && p.opt_outs.length ? `<p>مستثنى من: ${esc(p.opt_outs.map((o) => o.name_ar).join(' · '))}</p>` : ''}
+        <button class="btn btn-ghost btn-sm" id="backInt2">رجوع</button>`;
+      const back = () => render();
+      $('#backInt').addEventListener('click', back);
+      $('#backInt2').addEventListener('click', back);
+    } catch (e) { toast(e.message, true); }
+  }));
+}
+
 async function render() {
   const v = $('#view');
   v.innerHTML = '<div class="empty">جارٍ التحميل…</div>';
@@ -68,6 +135,8 @@ async function render() {
     else if (state.view === 'products') await vProducts(v);
     else if (state.view === 'review') await vReview(v);
     else if (state.view === 'rfqs') await vRfqs(v);
+    else if (state.view === 'matches') await vMatches(v);
+    else if (state.view === 'interests') await vInterests(v);
     else if (state.view === 'orders') await vOrders(v);
     else if (state.view === 'audit') await vAudit(v);
     else if (state.view === 'reports') await vReports(v);

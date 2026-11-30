@@ -6,8 +6,8 @@ const esc = (s) => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&
 const fmt = (n) => Number(n || 0).toLocaleString('en-EG');
 
 const I18N = {
-  ar: { home:'الرئيسية', catalog:'المنتجات', services:'الخدمات', companies:'الشركات', rfqs:'طلبات الأسعار', orders:'الطلبات', login:'دخول', logout:'خروج', search:'بحث', searchPh:'ابحث عن منتج أو خدمة أو شركة…', heroT:'السوق الصناعي المتكامل', heroP:'اربط مصنعك بالموردين ومقدمي الخدمات وشركات النقل — طلبات أسعار ومقارنة عروض وطلبات وشحن من مكان واحد.', products:'منتج', servicesN:'خدمة', companiesN:'شركة', brandsN:'علامة تجارية', governorates:'محافظة', view:'عرض', offers:'عروض', newRfq:'طلب عرض سعر جديد', newCompany:'شركة جديدة', create:'إنشاء', close:'إغلاق', email:'البريد الإلكتروني', password:'كلمة المرور', fullName:'الاسم الكامل', phone:'الهاتف', role:'الدور', register:'حساب جديد', haveAccount:'لدي حساب', noResults:'لا توجد نتائج', loading:'جارٍ التحميل…', compare:'مقارنة العروض', accept:'قبول العرض', status:'الحالة', total:'الإجمالي', net:'الصافي', vat:'الضريبة', shipping:'الشحن', servicesC:'خدمات', grand:'الإجمالي الكلي', title:'العنوان', description:'الوصف', qty:'الكمية', unitPrice:'سعر الوحدة', addOn:'إضافة', kind:'النوع', amount:'المبلغ', supplier:'المورد', buyer:'المشتري', notifications:'الإشعارات', markRead:'تعليم كمقروء', company:'الشركة', type:'النوع', address:'العنوان', neededBy:'الاحتياج بحلول', items:'الأصناف', recipients:'المستلمون (معرفات الشركات مفصولة بفاصلة)', submitQuote:'إرسال عرض', orderDetail:'تفاصيل الطلب', rfqDetail:'تفاصيل طلب السعر', back:'رجوع', page:'صفحة', of:'من', prev:'السابق', next:'التالي', needLogin:'سجّل الدخول أولاً', created:'تم الإنشاء بنجاح', error:'حدث خطأ', required:'مطلوب', stock:'المخزون', demoHint:'', firebaseNeeded:'تسجيل الدخول على هذا النشر يتم عبر Firebase — لم يُضبط إعداد Firebase للويب بعد.', firebaseUnavailable:'تعذّر تحميل Firebase. تحقّق من الاتصال ثم أعد المحاولة.' },
-  en: { home:'Home', catalog:'Products', services:'Services', companies:'Companies', rfqs:'RFQs', orders:'Orders', login:'Login', logout:'Logout', search:'Search', searchPh:'Search products, services, companies…', heroT:'The Integrated Industrial Market', heroP:'Connect your factory with suppliers, service providers and carriers — RFQs, quote comparison, orders and shipping in one place.', products:'Products', servicesN:'Services', companiesN:'Companies', brandsN:'Brands', governorates:'Governorates', view:'View', offers:'offers', newRfq:'New RFQ', newCompany:'New company', create:'Create', close:'Close', email:'Email', password:'Password', fullName:'Full name', phone:'Phone', role:'Role', register:'Register', haveAccount:'I have an account', noResults:'No results', loading:'Loading…', compare:'Compare quotes', accept:'Accept quote', status:'Status', total:'Total', net:'Net', vat:'VAT', shipping:'Shipping', servicesC:'Services', grand:'Grand total', title:'Title', description:'Description', qty:'Qty', unitPrice:'Unit price', addOn:'Add-on', kind:'Kind', amount:'Amount', supplier:'Supplier', buyer:'Buyer', notifications:'Notifications', markRead:'Mark read', company:'Company', type:'Type', address:'Address', neededBy:'Needed by', items:'Items', recipients:'Recipients (comma-separated company IDs)', submitQuote:'Submit quote', orderDetail:'Order detail', rfqDetail:'RFQ detail', back:'Back', page:'Page', of:'of', prev:'Prev', next:'Next', needLogin:'Please log in first', created:'Created successfully', error:'Something went wrong', required:'Required', stock:'Stock', demoHint:'', firebaseNeeded:'Sign-in on this deployment uses Firebase — the Firebase web configuration has not been provided yet.', firebaseUnavailable:'Could not load Firebase. Check your connection and retry.' },
+  ar: { home:'الرئيسية', catalog:'المنتجات', services:'الخدمات', companies:'الشركات', rfqs:'طلبات الأسعار', orders:'الطلبات', login:'دخول', logout:'خروج', search:'بحث', searchPh:'ابحث عن منتج أو خدمة أو شركة…', heroT:'السوق الصناعي المتكامل', heroP:'اربط مصنعك بالموردين ومقدمي الخدمات وشركات النقل — طلبات أسعار ومقارنة عروض وطلبات وشحن من مكان واحد.', products:'منتج', servicesN:'خدمة', companiesN:'شركة', brandsN:'علامة تجارية', governorates:'محافظة', view:'عرض', offers:'عروض', newRfq:'طلب عرض سعر جديد', newCompany:'شركة جديدة', create:'إنشاء', close:'إغلاق', email:'البريد الإلكتروني', password:'كلمة المرور', fullName:'الاسم الكامل', phone:'الهاتف', role:'الدور', register:'حساب جديد', haveAccount:'لدي حساب', noResults:'لا توجد نتائج', loading:'جارٍ التحميل…', compare:'مقارنة العروض', accept:'قبول العرض', status:'الحالة', total:'الإجمالي', net:'الصافي', vat:'الضريبة', shipping:'الشحن', servicesC:'خدمات', grand:'الإجمالي الكلي', title:'العنوان', description:'الوصف', qty:'الكمية', unitPrice:'سعر الوحدة', addOn:'إضافة', kind:'النوع', amount:'المبلغ', supplier:'المورد', buyer:'المشتري', notifications:'الإشعارات', markRead:'تعليم كمقروء', company:'الشركة', type:'النوع', address:'العنوان', neededBy:'الاحتياج بحلول', items:'الأصناف', recipients:'المستلمون (معرفات الشركات مفصولة بفاصلة)', submitQuote:'إرسال عرض', orderDetail:'تفاصيل الطلب', rfqDetail:'تفاصيل طلب السعر', back:'رجوع', page:'صفحة', of:'من', prev:'السابق', next:'التالي', needLogin:'سجّل الدخول أولاً', created:'تم الإنشاء بنجاح', error:'حدث خطأ', required:'مطلوب', stock:'المخزون', demoHint:'', firebaseNeeded:'تسجيل الدخول على هذا النشر يتم عبر Firebase — لم يُضبط إعداد Firebase للويب بعد.', firebaseUnavailable:'تعذّر تحميل Firebase. تحقّق من الاتصال ثم أعد المحاولة.', cart:'السلة', masterOrders:'الطلبات المجمّعة', checkout:'إتمام الشراء', remove:'حذف', installation:'تركيب', suppliersN:'موردون', emptyCart:'السلة فارغة', payment:'الدفع', paymentNotConfigured:'المدفوعات غير مُهيّأة على هذا النشر — لن يُخصم أي مبلغ.', childOrders:'طلبات الموردين', payable:'المستحق', placeOrder:'تأكيد الشراء' },
+  en: { home:'Home', catalog:'Products', services:'Services', companies:'Companies', rfqs:'RFQs', orders:'Orders', login:'Login', logout:'Logout', search:'Search', searchPh:'Search products, services, companies…', heroT:'The Integrated Industrial Market', heroP:'Connect your factory with suppliers, service providers and carriers — RFQs, quote comparison, orders and shipping in one place.', products:'Products', servicesN:'Services', companiesN:'Companies', brandsN:'Brands', governorates:'Governorates', view:'View', offers:'offers', newRfq:'New RFQ', newCompany:'New company', create:'Create', close:'Close', email:'Email', password:'Password', fullName:'Full name', phone:'Phone', role:'Role', register:'Register', haveAccount:'I have an account', noResults:'No results', loading:'Loading…', compare:'Compare quotes', accept:'Accept quote', status:'Status', total:'Total', net:'Net', vat:'VAT', shipping:'Shipping', servicesC:'Services', grand:'Grand total', title:'Title', description:'Description', qty:'Qty', unitPrice:'Unit price', addOn:'Add-on', kind:'Kind', amount:'Amount', supplier:'Supplier', buyer:'Buyer', notifications:'Notifications', markRead:'Mark read', company:'Company', type:'Type', address:'Address', neededBy:'Needed by', items:'Items', recipients:'Recipients (comma-separated company IDs)', submitQuote:'Submit quote', orderDetail:'Order detail', rfqDetail:'RFQ detail', back:'Back', page:'Page', of:'of', prev:'Prev', next:'Next', needLogin:'Please log in first', created:'Created successfully', error:'Something went wrong', required:'Required', stock:'Stock', demoHint:'', firebaseNeeded:'Sign-in on this deployment uses Firebase — the Firebase web configuration has not been provided yet.', firebaseUnavailable:'Could not load Firebase. Check your connection and retry.', cart:'Cart', masterOrders:'Master orders', checkout:'Checkout', remove:'Remove', installation:'Installation', suppliersN:'suppliers', emptyCart:'Your cart is empty', payment:'Payment', paymentNotConfigured:'Payments are not configured on this deployment — no money will be charged.', childOrders:'Supplier orders', payable:'Payable', placeOrder:'Place order' },
 };
 const state = {
   lang: localStorage.getItem('ix_lang') || 'ar',
@@ -76,7 +76,7 @@ function updateAuthBtn() {
   else { b.textContent = t('login'); b.onclick = openAuth; }
 }
 function renderNav() {
-  const items = [['home', t('home')], ['catalog', t('catalog')], ['services', t('services')], ['companies', t('companies')], ['rfqs', t('rfqs')], ['orders', t('orders')]];
+  const items = [['home', t('home')], ['catalog', t('catalog')], ['services', t('services')], ['companies', t('companies')], ['rfqs', t('rfqs')], ['cart', t('cart')], ['orders', t('orders')], ['masterOrders', t('masterOrders')]];
   $('#mainNav').innerHTML = items.map(([k, label]) => `<button data-nav="${k}" class="${state.view === k ? 'active' : ''}">${esc(label)}</button>`).join('');
   document.querySelectorAll('[data-nav]').forEach(el => el.addEventListener('click', (e) => { e.preventDefault(); state.view = el.dataset.nav; state.page = 1; renderNav(); render(); }));
 }
@@ -98,7 +98,9 @@ async function render() {
     else if (state.view === 'services') await vServices(v);
     else if (state.view === 'companies') await vCompanies(v);
     else if (state.view === 'rfqs') await vRfqs(v);
+    else if (state.view === 'cart') await vCart(v);
     else if (state.view === 'orders') await vOrders(v);
+    else if (state.view === 'masterOrders') await vMasterOrders(v);
   } catch (e) { v.innerHTML = `<div class="empty">${t('error')}: ${esc(e.message)}</div>`; }
   updateNotifDot();
 }
@@ -246,6 +248,71 @@ async function vOrders(v) {
     </tbody></table>${pager(o.total)}`;
   bindPager();
 }
+
+// ── Cart and Master Orders (Phases 8-9) ────────────────────────────────────
+// Both views talk to the real API only. Nothing here invents a price: the cart
+// totals come from the server, and the payment panel reports the backend's own
+// `payment_not_configured` state rather than showing a fake success.
+async function vCart(v) {
+  if (!state.token) { v.innerHTML = `<div class="empty">${t('needLogin')}</div>`; return; }
+  const cart = await api('GET', '/cart');
+  const rows = cart.items.map((it) => `<tr>
+      <td>${it.id}</td>
+      <td>${esc(it.supplier_ar || '')}</td>
+      <td>${fmt(it.quantity)}</td>
+      <td>${it.include_installation ? t('installation') : '—'}</td>
+      <td>${fmt(it.totals.net)} ${esc(it.totals.currency || 'EGP')}</td>
+      <td><button class="btn btn-ghost btn-sm" data-rm="${it.id}">${t('remove')}</button></td>
+    </tr>`).join('');
+  v.innerHTML = `<h2 class="section-title">${t('cart')}</h2>
+    <table><thead><tr><th>#</th><th>${t('supplier')}</th><th>${t('qty')}</th><th>${t('installation')}</th>
+      <th>${t('net')}</th><th></th></tr></thead><tbody>
+      ${rows || `<tr><td colspan="6">${t('emptyCart')}</td></tr>`}</tbody></table>
+    <p class="muted">${cart.summary.suppliers} ${t('suppliersN')} · ${t('net')}: ${fmt(cart.summary.net)} EGP</p>
+    ${cart.items.length ? `<button class="btn btn-primary" id="doCheckout">${t('checkout')}</button>` : ''}`;
+  document.querySelectorAll('[data-rm]').forEach((b) => b.addEventListener('click', async () => {
+    try { await api('DELETE', `/cart/${b.dataset.rm}`); toast(t('created')); await render(); }
+    catch (e) { toast(e.message, true); }
+  }));
+  const co = $('#doCheckout');
+  if (co) co.addEventListener('click', async () => {
+    co.disabled = true;
+    try {
+      // One key per click session: a double-tap replays instead of buying twice.
+      const key = 'web-' + Date.now() + '-' + Math.random().toString(36).slice(2, 8);
+      const m = await api('POST', '/cart/checkout', { idempotency_key: key });
+      toast(`${t('created')} (#${m.id})`);
+      state.view = 'masterOrders'; renderNav(); await render();
+    } catch (e) { toast(e.message, true); co.disabled = false; }
+  });
+}
+
+async function vMasterOrders(v) {
+  if (!state.token) { v.innerHTML = `<div class="empty">${t('needLogin')}</div>`; return; }
+  const m = await api('GET', `/master-orders?page=${state.page}&limit=20`);
+  const cards = m.data.map((x) => `<div class="card" style="margin-bottom:12px">
+      <div style="display:flex;justify-content:space-between;flex-wrap:wrap;gap:8px">
+        <strong>#${x.id}</strong><span>${statusBadge(x.status)}</span>
+      </div>
+      <p class="muted">${fmt(x.grand_total)} ${esc(x.currency)} · ${x.child_orders.length} ${t('childOrders')}</p>
+      <ul>${x.child_orders.map((c) => `<li>#${c.id} — ${esc(c.supplier_ar || '')} — ${fmt(c.grand_total)} — ${statusBadge(c.status)}</li>`).join('')}</ul>
+      <button class="btn btn-ghost btn-sm" data-pay="${x.id}">${t('payment')}</button>
+    </div>`).join('');
+  v.innerHTML = `<h2 class="section-title">${t('masterOrders')} (${m.total})</h2>${cards || `<div class="empty">${t('noResults')}</div>`}${pager(m.total)}`;
+  bindPager();
+  document.querySelectorAll('[data-pay]').forEach((b) => b.addEventListener('click', async () => {
+    try {
+      const info = await api('POST', `/master-orders/${b.dataset.pay}/payments`,
+        { idempotency_key: 'web-pay-' + b.dataset.pay + '-' + Date.now() });
+      const detail = await api('GET', `/master-orders/${b.dataset.pay}`);
+      modal(`<h2>${t('payment')}</h2>
+        <p>${t('payable')}: <strong>${fmt(detail.payable.grand)} ${esc(detail.currency)}</strong></p>
+        <p class="muted">${esc(info.status === 'payment_not_configured' ? t('paymentNotConfigured') : info.status)}</p>
+        <button class="btn btn-primary" data-close-modal>${t('close')}</button>`);
+    } catch (e) { toast(e.message, true); }
+  }));
+}
+
 function openAuth() {
   let mode = 'login';
   const draw = () => {
