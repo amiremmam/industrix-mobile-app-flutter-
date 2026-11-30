@@ -221,6 +221,26 @@ async function main() {
     }
   }
 
+  // ── Demo hub (Phase 2) ────────────────────────────────────────────────────
+  //
+  // The logistics demo company owns one hub in Alexandria. Seeded because the whole
+  // point of the feature is that goods pass through a place: an empty directory would
+  // make every hub screen look broken rather than empty.
+  //
+  // No stock is seeded. Invented inventory is the one thing that must never be
+  // fabricated here: `quantity_on_hand` is a cache of an append-only ledger, so a
+  // balance with no corresponding movements would be a reconciliation failure planted
+  // by the seed itself.
+  {
+    const logisticsCo = companyIds.logistics;
+    if (logisticsCo && !get('SELECT id FROM hub_locations WHERE company_id = ?', [logisticsCo])) {
+      run(`INSERT INTO hub_locations (company_id, name_ar, name_en, governorate_id, address, operating_hours, capacity_units)
+           VALUES (?,?,?,?,?,?,?)`,
+      [logisticsCo, 'مركز السريان للتجميع', 'Al-Siryan Consolidation Hub', govIds['الإسكندرية'],
+        'المنطقة الصناعية، الإسكندرية', '07:00-19:00 (الجمعة مغلق)', 5000]);
+    }
+  }
+
   // ── Demo provider capability (Phase 1) ────────────────────────────────────
   //
   // The demo installer is ACTIVE so the marketplace screens have something real to

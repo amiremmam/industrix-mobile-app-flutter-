@@ -150,6 +150,33 @@ class ServicesRepository {
       })) as Map<String, dynamic>;
 }
 
+/// Phase 2 — hub consolidation, from the outside.
+///
+/// A buyer never operates a hub: it needs to know *where its goods are*, which is the
+/// legs of one journey. The hub operator's own surface (receiving, inspection,
+/// consolidation) is deliberately not modelled here yet — a screen that no demo
+/// account can actually use would be a screen claiming a capability that is not wired.
+class HubsRepository {
+  HubsRepository(this._api);
+  final ApiClient _api;
+
+  /// Public hub directory: a hub's existence is not a secret.
+  Future<Paged> locations({int? governorateId}) async => Paged.from(await _api
+      .getEnvelope('/hub-locations${governorateId == null ? '' : '?governorate_id=$governorateId'}'));
+
+  /// One journey, however many stops. Each leg carries `leg_number` and `current`.
+  Future<Map<String, dynamic>> legs(int shipmentId) async =>
+      (await _api.get('/shipments/$shipmentId/legs')) as Map<String, dynamic>;
+
+  /// The hub receipt for a shipment, as the buyer sees it: state and counts, not the
+  /// hub's internal notes or evidence.
+  Future<Map<String, dynamic>> receipt(int receiptId) async =>
+      (await _api.get('/hub-receipts/$receiptId')) as Map<String, dynamic>;
+
+  /// Operator-side stock list. 403 without `hub.operate`.
+  Future<Paged> stock() async => Paged.from(await _api.getEnvelope('/hub-stock'));
+}
+
 class AuthRepository {
   AuthRepository(this._api);
   final ApiClient _api;

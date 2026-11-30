@@ -51,6 +51,27 @@ ApiClient _clientServing(String fixture) {
 
 void main() {
   group('shape: recorded backend payloads still match what the app reads', () {
+    test('a shipment that went through a hub has legs, and one of them is current', () async {
+      // Phase 2's client-side acceptance: the journey the buyer sees must be a list of
+      // ordered legs with a marker for where the goods are now. A single flat "status"
+      // cannot say that once goods stop at a hub.
+      final api = _clientServing('shipment_legs');
+      final data = await api.get('/shipments/1/legs') as Map<String, dynamic>;
+      final legs = (data['legs'] as List).cast<Map<String, dynamic>>();
+      expect(legs.length, greaterThanOrEqualTo(2),
+          reason: 'a hub movement is two legs of one shipment, not one leg with a flag');
+      expect(data['root_shipment_id'], isA<int>());
+      for (final leg in legs) {
+        expect(leg['id'], isA<int>());
+        expect(leg['status'], isA<String>());
+        expect(leg['current'], isA<bool>());
+      }
+      expect(legs.where((l) => l['current'] == true).length, 1,
+          reason: 'exactly one leg is where the goods are; two would be contradictory');
+      // Leg numbers are what make the order of travel answerable.
+      expect(legs.map((l) => l['leg_number']).whereType<int>().toList(), containsAll(<int>[1, 2]));
+    });
+
     test('a service order carries an owner, a state and an amount', () async {
       // Phase 1's acceptance test, checked from the client side: the order the app
       // renders must have someone who is responsible and a state they can advance.

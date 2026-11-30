@@ -100,6 +100,66 @@ const outDir = path.join(__dirname, '..', '..', 'mobile', 'test', 'fixtures');
     return (await call('GET', '/service-orders', null, buyer)).body;
   }
 
+  /**
+   * One shipment that travelled through a hub, captured as the buyer sees its journey.
+   *
+   * Deliberately reuses the seeded demo accounts and the seeded hub. If any step is
+   * refused the caller falls back to whatever legs exist, so this cannot turn a green
+   * generator run into a red one — but it will be visible in the fixture, which is the
+   * point of capturing a real payload rather than inventing one.
+   */
+  async function captureShipmentLegs() {
+    const admin = (await call('POST', '/auth/login', { identifier: 'admin@industrix.local', password: 'Admin123!' })).body.data.accessToken;
+    const buyer = (await call('POST', '/auth/login', { identifier: 'factory@demo.local', password: 'Factory123!' })).body.data.accessToken;
+    const supplier = (await call('POST', '/auth/login', { identifier: 'supplier@demo.local', password: 'Supplier123!' })).body.data.accessToken;
+    const carrier = (await call('POST', '/auth/login', { identifier: 'logistics@demo.local', password: 'Logistics123!' })).body.data.accessToken;
+
+    await call('PATCH', '/admin/feature-flags/hub.consolidation', { enabled: true }, admin);
+
+    const buyerCompany = (await call('GET', '/me', null, buyer)).body.data.companies[0].id;
+    const supplierCompany = (await call('GET', '/me', null, supplier)).body.data.companies[0].id;
+    const carrierCompany = (await call('GET', '/me', null, carrier)).body.data.companies[0].id;
+
+    const rfq = await call('POST', '/rfqs', {
+      buyer_company_id: buyerCompany, title: 'Hub journey fixture',
+      items: [{ description: 'بند', qty: 2 }], recipient_company_ids: [supplierCompany],
+    }, buyer);
+    if (rfq.status !== 201) return { data: { root_shipment_id: null, legs: [] } };
+    const quote = await call('POST', `/rfqs/${rfq.body.data.id}/quotes`, {
+      supplier_company_id: supplierCompany,
+      lines: [{ description: 'بند', qty: 2, unit_price: 400, currency: 'EGP' }],
+    }, supplier);
+    if (quote.status !== 201) return { data: { root_shipment_id: null, legs: [] } };
+    const accepted = await call('POST', `/quotes/${quote.body.data.id}/accept`, {}, buyer);
+    if (accepted.status !== 201) return { data: { root_shipment_id: null, legs: [] } };
+    const orderId = (accepted.body.data.child_orders || [accepted.body.data])[0].id;
+    const booked = await call('POST', `/orders/${orderId}/shipments`, { carrier_company_id: carrierCompany }, buyer);
+    if (booked.status !== 201) return { data: { root_shipment_id: null, legs: [] } };
+
+    const hub = (await call('GET', '/hubs', null, carrier)).body.data[0];
+    if (!hub) return { data: { root_shipment_id: null, legs: [] } };
+
+    const receipt = await call('POST', `/shipments/${booked.body.data.id}/hub-receipts`, {
+      hub_id: hub.id, lines: [{ description: 'بند', quantity_expected: 2, quantity_received: 2 }],
+    }, carrier);
+    if (receipt.status !== 201) return { data: { root_shipment_id: null, legs: [] } };
+    await call('POST', `/hub-receipts/${receipt.body.data.id}/arrive`, {}, carrier);
+    const inspected = await call('POST', `/hub-receipts/${receipt.body.data.id}/inspect`, {
+      outcome: 'passed', lines: [{ line_id: receipt.body.data.lines[0].id, quantity_received: 2 }],
+    }, carrier);
+    if (inspected.status !== 201) return { data: { root_shipment_id: null, legs: [] } };
+    const cons = await call('POST', '/hub-consolidations', {
+      hub_id: hub.id, drop_address: 'الإسكندرية',
+      lines: [{ lot_id: inspected.body.data.lots[0], quantity: 2, buyer_company_id: buyerCompany }],
+    }, carrier);
+    if (cons.status !== 201) return { data: { root_shipment_id: null, legs: [] } };
+    const dispatched = await call('POST', `/hub-consolidations/${cons.body.data.id}/dispatch`,
+      { carrier_company_id: carrierCompany }, carrier);
+    if (dispatched.status !== 201) return { data: { root_shipment_id: null, legs: [] } };
+
+    return (await call('GET', `/shipments/${dispatched.body.data.shipment_id}/legs`, null, buyer)).body;
+  }
+
   // The endpoints the mobile client actually uses. Adding one here is how a new
   // screen gets its contract pinned.
   const captures = {
@@ -118,6 +178,9 @@ const outDir = path.join(__dirname, '..', '..', 'mobile', 'test', 'fixtures');
     // installation, the demo installer (seeded ACTIVE) wins the open request, and the
     // resulting order is captured as the buyer sees it.
     service_orders: await captureServiceOrder(),
+    // Phase 2: the legs of a shipment that actually went through a hub. A fixture of
+    // an empty list would pin nothing, so this drives the real chain.
+    shipment_legs: await captureShipmentLegs(),
   };
 
   // NORMALISATION — necessary, and the reason is worth recording. Two runs of this

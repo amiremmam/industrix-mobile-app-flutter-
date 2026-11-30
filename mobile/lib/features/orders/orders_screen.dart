@@ -6,6 +6,7 @@ import '../../core/theme/app_theme.dart';
 import '../../core/util/formatting.dart';
 import 'shipment_sheets.dart';
 import 'service_orders_sheet.dart';
+import 'shipment_legs_sheet.dart';
 
 class OrdersScreen extends StatefulWidget {
   const OrdersScreen({super.key, this.api});
@@ -173,6 +174,22 @@ class _OrdersScreenState extends State<OrdersScreen> {
                         child: Text('${AppStrings.get('markAs', locale)} '
                             '${AppStrings.get(nextShipmentStatus(status)!, locale)}'),
                       ),
+                    // Phase 2: a shipment that passed through a hub has more than one
+                    // leg, and the single word "shipped" stops answering "where are my
+                    // goods?". The journey is always available, and costs nothing to
+                    // look at when there is only one leg.
+                    TextButton.icon(
+                      icon: const Icon(Icons.timeline, size: 18),
+                      label: Text(AppStrings.get('journey', locale)),
+                      onPressed: () => showModalBottomSheet<void>(
+                        context: ctx,
+                        isScrollControlled: true,
+                        builder: (_) => ShipmentLegsSheet(
+                          shipmentId: sh['id'] as int,
+                          api: widget.api,
+                        ),
+                      ),
+                    ),
                   ]),
                 ]),
               );

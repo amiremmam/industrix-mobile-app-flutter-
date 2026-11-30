@@ -10,6 +10,7 @@ import 'package:industrix/core/api/repositories.dart';
 import 'package:industrix/core/auth/auth_repository.dart';
 import 'package:industrix/core/storage/token_store.dart';
 import 'package:industrix/features/orders/service_orders_sheet.dart';
+import 'package:industrix/features/orders/shipment_legs_sheet.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 /// Widget tests never touch Firebase or a real network: a fake auth gateway and
@@ -328,6 +329,7 @@ void main() {
 
 
   _serviceOrderSheetTests();
+  _shipmentLegsSheetTests();
 }
 
 /// Phase 1 — the service-orders sheet.
@@ -401,5 +403,47 @@ void _serviceOrderSheetTests() {
     // At least one advance action is rendered for a live order.
     expect(find.byType(OutlinedButton), findsWidgets,
         reason: 'visible: ${_visibleTexts(tester)}');
+  });
+}
+
+/// Phase 2 — the journey sheet: one shipment, several legs.
+void _shipmentLegsSheetTests() {
+  MockClient legsMock() => MockClient((req) async {
+        return http.Response(
+            jsonEncode({
+              'data': {
+                'root_shipment_id': 1,
+                'legs': [
+                  {'id': 1, 'leg_number': 1, 'status': 'delivered', 'hub_id': null, 'current': false},
+                  {'id': 2, 'leg_number': 2, 'status': 'in_transit', 'hub_id': 1, 'current': true},
+                ],
+              }
+            }),
+            200,
+            headers: _json);
+      });
+
+  testWidgets('the journey sheet marks which leg the goods are on and that it stopped at a hub',
+      (tester) async {
+    await tester.pumpWidget(MaterialApp(
+      localizationsDelegates: const [
+        DefaultMaterialLocalizations.delegate,
+        DefaultWidgetsLocalizations.delegate,
+      ],
+      home: Scaffold(
+        body: ShipmentLegsSheet(
+          shipmentId: 2,
+          api: ApiClient(client: legsMock(), store: MemoryTokenStore()),
+        ),
+      ),
+    ));
+    await tester.pumpAndSettle();
+    // Exactly one "your goods are here", on the second leg.
+    expect(find.text('الشحنة هنا الآن'), findsOneWidget,
+        reason: 'visible: ${_visibleTexts(tester)}');
+    // And the hub is named as the reason for the stop.
+    expect(find.textContaining('عبر مركز تجميع'), findsOneWidget,
+        reason: 'visible: ${_visibleTexts(tester)}');
+    expect(find.textContaining('1'), findsWidgets, reason: 'the legs are numbered');
   });
 }

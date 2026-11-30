@@ -69,5 +69,13 @@
     "name": "service_orders",
     "shape": "array",
     "keys": []
+  },
+  {
+    "name": "shipment_legs",
+    "shape": "object",
+    "keys": [
+      "legs",
+      "root_shipment_id"
+    ]
   }
 ]

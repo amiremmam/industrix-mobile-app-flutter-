@@ -172,11 +172,34 @@ function visibleQuotesFor(req, rfq) {
   const mine = myCompanyIds(req.user.id);
   return { quotes: all.filter((q) => mine.includes(Number(q.supplier_company_id))), showSupplierNames: true };
 }
-function assertShipmentParty(req, shipment) {
-  const order = shipment.order_id ? get('SELECT * FROM orders WHERE id = ?', [shipment.order_id]) : null;
+/**
+ * Everyone with a legitimate interest in a shipment: the carrier, the two trading
+ * parties, and — for a leg created by a hub — the consignees named on the
+ * consolidation, plus the hub itself (which must be able to track what it dispatched).
+ *
+ * A hub leg has `order_id = NULL` by design (one vehicle, several buyers' goods), so
+ * without this a consolidated dispatch would be invisible to the very companies whose
+ * goods it carries: they could not see it, and could not confirm its delivery.
+ */
+function shipmentPartyIds(shipment) {
   const ids = [shipment.carrier_company_id];
+  const order = shipment.order_id ? get('SELECT * FROM orders WHERE id = ?', [shipment.order_id]) : null;
   if (order) ids.push(order.buyer_company_id, order.supplier_company_id);
-  assertParticipant(req, ...ids);
+  if (shipment.id) {
+    const cons = get('SELECT id, hub_id FROM hub_consolidations WHERE outbound_shipment_id = ?', [shipment.id]);
+    if (cons) {
+      for (const r of query('SELECT DISTINCT buyer_company_id FROM hub_consolidation_lines WHERE consolidation_id = ? AND buyer_company_id IS NOT NULL', [cons.id])) {
+        ids.push(Number(r.buyer_company_id));
+      }
+      const hub = get('SELECT company_id FROM hub_locations WHERE id = ?', [cons.hub_id]);
+      if (hub) ids.push(Number(hub.company_id));
+    }
+  }
+  return ids;
+}
+
+function assertShipmentParty(req, shipment) {
+  assertParticipant(req, ...shipmentPartyIds(shipment));
 }
 
 // ── Companies ──────────────────────────────────────────────────────────────
@@ -830,7 +853,26 @@ router.post('/shipments/:id/proof', authRequired, (req, res, next) => {
     assertShipmentParty(req, s);
     // The code is the recipient's: only a member of the buying company (or an
     // admin, or the carrier acting as an approved proxy) may present it.
-    if (!req.roles.includes('super_admin') && !isParticipant(req, s.order_id ? get('SELECT buyer_company_id FROM orders WHERE id = ?', [s.order_id])?.buyer_company_id : null)) {
+    // Who is "the receiving company" for a hub-dispatched leg?
+    //
+    // A consolidated outbound leg has no order_id: it carries several buyers' goods in
+    // one vehicle. Refusing everyone therefore made that leg impossible to close — the
+    // delivery could never be proven, which is worse than the problem it was guarding
+    // against. The consignee is the buyer named on the consolidation's line for that
+    // leg. If no line names a buyer (an unattributed plan), the leg is confirmable
+    // only by an admin, because there is no one else who could legitimately sign.
+    let consigneeIds = [];
+    if (s.order_id) {
+      const order = get('SELECT buyer_company_id FROM orders WHERE id = ?', [s.order_id]);
+      if (order) consigneeIds = [Number(order.buyer_company_id)];
+    } else {
+      const cons = get('SELECT id FROM hub_consolidations WHERE outbound_shipment_id = ?', [s.id]);
+      if (cons) {
+        consigneeIds = query('SELECT DISTINCT buyer_company_id FROM hub_consolidation_lines WHERE consolidation_id = ? AND buyer_company_id IS NOT NULL',
+          [cons.id]).map((r) => Number(r.buyer_company_id));
+      }
+    }
+    if (!req.roles.includes('super_admin') && !isParticipant(req, ...consigneeIds)) {
       throw forbidden('Only the receiving company can confirm delivery');
     }
     if (s.status === 'delivered') return res.json({ data: { verified: true, already: true, shipment: projectShipment(s) } });

@@ -1,0 +1,31 @@
+{
+  "data": {
+    "root_shipment_id": 1,
+    "legs": [
+      {
+        "id": 1,
+        "leg_number": 1,
+        "status": "booked",
+        "carrier_company_id": 4,
+        "hub_id": null,
+        "parent_shipment_id": 1,
+        "pickup_governorate_id": null,
+        "drop_governorate_id": null,
+        "created_at": "<timestamp>",
+        "current": false
+      },
+      {
+        "id": 2,
+        "leg_number": 2,
+        "status": "booked",
+        "carrier_company_id": 4,
+        "hub_id": 1,
+        "parent_shipment_id": 1,
+        "pickup_governorate_id": null,
+        "drop_governorate_id": null,
+        "created_at": "<timestamp>",
+        "current": true
+      }
+    ]
+  }
+}
