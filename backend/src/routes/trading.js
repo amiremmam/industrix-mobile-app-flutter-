@@ -14,6 +14,7 @@ const pricing = require('../pricing');
 const notifications = require('../notifications');
 const payments = require('../payments');
 const flags = require('../flags');
+const disclosure = require('../disclosure');
 const RFQ_STATUSES = ['draft', 'open', 'quoted', 'awarded', 'closed', 'cancelled'];
 const ORDER_STATUSES = ['confirmed', 'preparing', 'shipped', 'delivered', 'completed', 'cancelled'];
 
@@ -205,11 +206,28 @@ function canSeeCompanyDetail(req, companyId) {
   return myCompanyIds(req.user.id).includes(Number(companyId));
 }
 
-router.get('/companies', authRequired, (req, res) => {
-  const { page, limit } = pagination(req);
-  const total = query('SELECT COUNT(*) AS c FROM companies WHERE deleted_at IS NULL')[0].c;
-  const rows = query('SELECT * FROM companies WHERE deleted_at IS NULL ORDER BY id DESC LIMIT ? OFFSET ?', [limit, (page - 1) * limit]);
-  paged(res, rows.map((r) => projectCompany(r, { full: canSeeCompanyDetail(req, r.id) })), total, page, limit);
+router.get('/companies', authRequired, (req, res, next) => {
+  try {
+    // The company directory is the most harvestable surface in the product: every
+    // row is a real business with a commercial register and a tax id. It is listed
+    // under an hourly budget, and each row is projected to the public whitelist
+    // unless the caller is a member of that company or an admin.
+    const p = disclosure.paging(req, { bucket: 'company.list' });
+    const total = query('SELECT COUNT(*) AS c FROM companies WHERE deleted_at IS NULL')[0].c;
+    const rows = p.keyset
+      ? query('SELECT * FROM companies WHERE deleted_at IS NULL AND id < ? ORDER BY id DESC LIMIT ?', [p.afterId, p.limit])
+      : query('SELECT * FROM companies WHERE deleted_at IS NULL ORDER BY id DESC LIMIT ? OFFSET ?', [p.limit, p.offset]);
+    const data = rows.map((r) => projectCompany(r, { full: canSeeCompanyDetail(req, r.id) }));
+    if (p.keyset) {
+      return res.json({
+        data,
+        limit: p.limit,
+        next_after_id: data.length === p.limit ? Number(data[data.length - 1].id) : null,
+        budget: disclosure.remaining(req, 'company.list'),
+      });
+    }
+    paged(res, data, total, p.page, p.limit);
+  } catch (e) { next(e); }
 });
 const companySchema = z.object({
   name_ar: z.string().min(1), name_en: z.string().optional(), legal_name: z.string().optional(),

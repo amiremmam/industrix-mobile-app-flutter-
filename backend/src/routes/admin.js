@@ -8,6 +8,7 @@ const { audit } = require('../audit');
 const deadlines = require('../deadlines');
 const flags = require('../flags');
 const notificationsMod = require('../notifications');
+const disclosure = require('../disclosure');
 const { upload, storeFile, filePath, getFileOr404, signedUrlFor, readAuthorised, storageStatus } = require('../files');
 
 const router = express.Router();
@@ -212,6 +213,39 @@ router.get('/admin/notifications/failed', authRequired, requirePermission('repor
       provider_configured: channels.every((c) => c.configured),
       channels,
       pending_by_channel: pendingByChannel,
+    },
+  });
+});
+
+// ── Disclosure limits: who is pushing, and where the caps are ──────────────
+// This is the operator's view of the anti-harvesting layer. It deliberately shows
+// HASHED identities only: an operator needs to correlate and act, not to learn where
+// a visitor lives. The refusal count is the useful signal, and it is per bucket.
+router.get('/admin/disclosure', authRequired, requirePermission('reports.view'), (req, res) => {
+  const since = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString().replace('T', ' ').slice(0, 19);
+  const refusals = query(
+    `SELECT bucket, COUNT(*) AS refusals, COUNT(DISTINCT COALESCE(CAST(user_id AS TEXT), ip_hash)) AS viewers
+       FROM disclosure_events WHERE created_at >= ? GROUP BY bucket ORDER BY refusals DESC`, [since]);
+  const topViewers = query(
+    `SELECT COALESCE(CAST(user_id AS TEXT), ip_hash) AS viewer, bucket, COUNT(*) AS refusals
+       FROM disclosure_events WHERE created_at >= ?
+      GROUP BY viewer, bucket ORDER BY refusals DESC LIMIT 20`, [since]);
+  const live = query(
+    `SELECT bucket, SUM(used) AS used_now, COUNT(*) AS viewers
+       FROM disclosure_budgets WHERE window_start = ? GROUP BY bucket`,
+    [new Date(Math.floor(Date.now() / 60000) * 60000).toISOString().replace('T', ' ').slice(0, 19)]);
+  res.json({
+    data: {
+      buckets: Object.entries(disclosure.BUCKETS).map(([key, b]) => ({
+        bucket: key, limit: b.limit, window_ms: b.windowMs, description: b.description,
+        refusals_24h: Number((refusals.find((r) => r.bucket === key) || {}).refusals || 0),
+        viewers_refused_24h: Number((refusals.find((r) => r.bucket === key) || {}).viewers || 0),
+      })),
+      max_offset_rows: disclosure.MAX_OFFSET_ROWS,
+      top_refused_viewers: topViewers,
+      live_windows: live,
+      // Stated so nobody mistakes the hashes for identities.
+      identity_note: 'Viewers are a user id or a salted hash of the address. Raw addresses are never stored.',
     },
   });
 });

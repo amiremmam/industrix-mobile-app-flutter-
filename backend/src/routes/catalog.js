@@ -7,6 +7,8 @@ const { notFound, badRequest } = require('../errors');
 const { audit } = require('../audit');
 const { searchProducts, searchServices } = require('../search');
 const masterProducts = require('../master_products');
+const disclosure = require('../disclosure');
+const { authOptional } = require('../auth');
 
 const router = express.Router();
 const { requireFeature } = require('../accounts');
@@ -56,22 +58,49 @@ router.post('/taxonomy/nodes', authRequired, requirePermission('taxonomy.manage'
 });
 
 // Brands
-router.get('/brands', (req, res) => {
-  const q = req.query.q;
-  const rows = q ? query('SELECT * FROM brands WHERE name LIKE ? ORDER BY name LIMIT 200', [`%${q}%`])
-                 : query('SELECT * FROM brands ORDER BY name LIMIT 500');
-  res.json({ data: rows });
+router.get('/brands', authOptional, (req, res, next) => {
+  try {
+    // Brands were returned 500-at-a-time with no paging and no budget, which is a
+    // single request that dumps the table. Same budget machinery as the catalogue.
+    const p = disclosure.paging(req, { bucket: 'catalog.list', defaultLimit: 50, maxLimit: 200 });
+    const q = req.query.q;
+    const rows = p.keyset
+      ? (q ? query('SELECT * FROM brands WHERE name LIKE ? AND id < ? ORDER BY id DESC LIMIT ?', [`%${q}%`, p.afterId, p.limit])
+           : query('SELECT * FROM brands WHERE id < ? ORDER BY id DESC LIMIT ?', [p.afterId, p.limit]))
+      : (q ? query('SELECT * FROM brands WHERE name LIKE ? ORDER BY name LIMIT ? OFFSET ?', [`%${q}%`, p.limit, p.offset])
+           : query('SELECT * FROM brands ORDER BY name LIMIT ? OFFSET ?', [p.limit, p.offset]));
+    // Brand rows carry a country and a website but nothing personal; they are
+    // returned whole. The count is what makes them harvestable, so it is budgeted.
+    if (p.keyset) {
+      return res.json({ data: rows, limit: p.limit,
+        next_after_id: rows.length === p.limit ? Number(rows[rows.length - 1].id) : null });
+    }
+    res.json({ data: rows, page: p.page, limit: p.limit });
+  } catch (e) { next(e); }
 });
 
 // Products
-router.get('/products', (req, res) => {
-  const { page, limit } = pagination(req);
-  const { rows, total } = searchProducts({
-    q: req.query.q, taxonomyNodeId: req.query.taxonomy_node_id ? Number(req.query.taxonomy_node_id) : undefined,
-    brandId: req.query.brand_id ? Number(req.query.brand_id) : undefined,
-    status: req.query.status || 'active', page, limit,
-  });
-  paged(res, rows, total, page, limit);
+router.get('/products', authOptional, (req, res, next) => {
+  try {
+    // Budgeted by ROWS, not by requests: asking for 1 row twenty times costs the
+    // same as asking for 20 once, because the table is what is being protected.
+    const p = disclosure.paging(req, { bucket: 'catalog.list' });
+    const { rows, total } = searchProducts({
+      q: req.query.q, taxonomyNodeId: req.query.taxonomy_node_id ? Number(req.query.taxonomy_node_id) : undefined,
+      brandId: req.query.brand_id ? Number(req.query.brand_id) : undefined,
+      status: req.query.status || 'active', page: p.page || 1, limit: p.limit,
+      afterId: p.afterId,
+    });
+    const data = rows.map((r) => disclosure.publicProduct(r));
+    if (p.keyset) {
+      return res.json({
+        data, limit: p.limit, total,
+        next_after_id: data.length === p.limit ? Number(data[data.length - 1].id) : null,
+        budget: disclosure.remaining(req, 'catalog.list'),
+      });
+    }
+    paged(res, data, total, p.page, p.limit);
+  } catch (e) { next(e); }
 });
 router.get('/products/:id', (req, res, next) => {
   try {
@@ -79,7 +108,10 @@ router.get('/products/:id', (req, res, next) => {
     if (!p) throw notFound('Product');
     const attrs = query(`SELECT pav.*, ad.key, ad.label_ar, ad.label_en, ad.data_type FROM product_attribute_values pav
       JOIN attribute_definitions ad ON ad.id=pav.attribute_id WHERE pav.product_id=? ORDER BY ad.sort_order`, [p.id]);
-    const offers = query(`SELECT o.*, c.name_ar AS company_ar FROM supply_offers o JOIN companies c ON c.id=o.company_id WHERE o.product_id=? AND o.status='active' ORDER BY o.price`, [p.id]);
+    // Each offer is reduced to its commercial terms: a rival harvesting this page
+    // learned exact stock levels per supplier, which is not a buyer's business.
+    const offers = query(`SELECT o.*, c.name_ar AS company_ar FROM supply_offers o JOIN companies c ON c.id=o.company_id WHERE o.product_id=? AND o.status='active' ORDER BY o.price`, [p.id])
+      .map((o) => disclosure.publicOffer(o));
     res.json({ data: { ...p, attributes: attrs, offers } });
   } catch (e) { next(e); }
 });
@@ -261,10 +293,20 @@ router.post('/offers', authRequired, requirePermission('offers.manage'), validat
 });
 
 // Services — independent listings
-router.get('/services', (req, res) => {
-  const { page, limit } = pagination(req);
-  const { rows, total } = searchServices({ q: req.query.q, governorateId: req.query.governorate_id ? Number(req.query.governorate_id) : undefined, page, limit });
-  paged(res, rows, total, page, limit);
+router.get('/services', authOptional, (req, res, next) => {
+  try {
+    const p = disclosure.paging(req, { bucket: 'catalog.list' });
+    const { rows, total } = searchServices({
+      q: req.query.q,
+      governorateId: req.query.governorate_id ? Number(req.query.governorate_id) : undefined,
+      page: p.page || 1, limit: p.limit, afterId: p.afterId,
+    });
+    if (p.keyset) {
+      return res.json({ data: rows, limit: p.limit, total,
+        next_after_id: rows.length === p.limit ? Number(rows[rows.length - 1].id) : null });
+    }
+    paged(res, rows, total, p.page, p.limit);
+  } catch (e) { next(e); }
 });
 const serviceSchema = z.object({
   company_id: z.number().int(), taxonomy_node_id: z.number().int().nullable().optional(),

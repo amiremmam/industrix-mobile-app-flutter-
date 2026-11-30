@@ -67,6 +67,32 @@ function authRequired(req, res, next) {
     return next();
   } catch (e) { return next(e); }
 }
+/**
+ * Identify the caller if they present a valid token, and otherwise continue as an
+ * anonymous visitor. Needed by the PUBLIC catalogue: it is public, so no token is
+ * required, but a signed-in visitor must still be counted against their OWN
+ * disclosure budget rather than pooled with every anonymous caller behind the same
+ * address. Without this, a signed-in user and an unrelated crawler on one NAT share
+ * a budget, which is both unfair and useless as a control.
+ *
+ * A bad or expired token is treated as anonymous rather than an error: the resource
+ * is public, so refusing would break a legitimate visitor whose session lapsed while
+ * they browsed.
+ */
+function authOptional(req, res, next) {
+  const h = req.headers.authorization || '';
+  const token = h.startsWith('Bearer ') ? h.slice(7) : null;
+  if (!token) return next();
+  try {
+    const payload = verifyAccess(token);
+    const user = get('SELECT id, email, phone, full_name, status, locale, theme FROM users WHERE id = ? AND deleted_at IS NULL', [payload.sub]);
+    if (user && user.status === 'active') {
+      req.user = user;
+      req.roles = queryRoles(user.id);
+    }
+  } catch { /* expired or forged: treat as anonymous, do not fail a public read */ }
+  return next();
+}
 function queryRoles(userId) {
   return getDbRoles(userId);
 }
@@ -99,4 +125,6 @@ function requireRole(...roles) {
     return next(forbidden('Insufficient role'));
   };
 }
-module.exports = { hashPassword, verifyPassword, signAccess, verifyAccess, createSession, rotateSession, revokeSession, authRequired, requirePermission, requireRole, userPermissions };
+module.exports = { hashPassword, verifyPassword, signAccess, verifyAccess, createSession, rotateSession, revokeSession, authRequired, requirePermission, requireRole, userPermissions,
+  authOptional,
+};

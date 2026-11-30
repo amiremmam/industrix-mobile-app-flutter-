@@ -44,7 +44,7 @@ function logout() {
 }
 function showLogin() { $('#loginWrap').classList.remove('hidden'); $('#shell').classList.add('hidden'); }
 function showShell() { $('#loginWrap').classList.add('hidden'); $('#shell').classList.remove('hidden'); $('#adminName').textContent = state.user ? state.user.full_name : ''; renderNav(); render(); }
-const NAV = [['dashboard','📊 لوحة المؤشرات'],['users','👥 المستخدمون'],['companies','🏢 الشركات'],['taxonomy','🗂️ التصنيفات'],['products','📦 المنتجات'],['review','🔍 مراجعة المنتجات'],['rfqs','📋 طلبات الأسعار'],['matches','🎯 مطابقات الموردين'],['interests','🧭 اهتمامات الموردين'],['orders','🧾 الطلبات'],['ops','🚦 الأعلام والحدود'],['notifications','📨 الإشعارات والحالة'],['audit','📜 سجل العمليات'],['reports','📈 التقارير'],['settings','⚙️ الإعدادات']];
+const NAV = [['dashboard','📊 لوحة المؤشرات'],['users','👥 المستخدمون'],['companies','🏢 الشركات'],['taxonomy','🗂️ التصنيفات'],['products','📦 المنتجات'],['review','🔍 مراجعة المنتجات'],['rfqs','📋 طلبات الأسعار'],['matches','🎯 مطابقات الموردين'],['interests','🧭 اهتمامات الموردين'],['orders','🧾 الطلبات'],['ops','🚦 الأعلام والحدود'],['disclosure','🛡️ حدود الكشف'],['notifications','📨 الإشعارات والحالة'],['audit','📜 سجل العمليات'],['reports','📈 التقارير'],['settings','⚙️ الإعدادات']];
 function renderNav() {
   $('#sideNav').innerHTML = NAV.map(([k, label]) => `<button data-nav="${k}" class="${state.view === k ? 'active' : ''}"><span>${label}</span></button>`).join('');
   document.querySelectorAll('[data-nav]').forEach(b => b.addEventListener('click', () => { state.view = b.dataset.nav; state.page = 1; renderNav(); render(); }));
@@ -139,6 +139,7 @@ async function render() {
     else if (state.view === 'interests') await vInterests(v);
     else if (state.view === 'orders') await vOrders(v);
     else if (state.view === 'ops') await vOps(v);
+    else if (state.view === 'disclosure') await vDisclosure(v);
     else if (state.view === 'notifications') await vNotifications(v);
     else if (state.view === 'audit') await vAudit(v);
     else if (state.view === 'reports') await vReports(v);
@@ -300,6 +301,36 @@ async function vOps(v) {
       toast('تم'); render();
     } catch (e) { toast(e.message, true); }
   }));
+}
+
+// ── Disclosure limits (anti-harvesting) ────────────────────────────────────
+// Shows how much of each public resource is being pulled and who is being stopped.
+// Identities are user ids or salted hashes — never addresses — and the view says so,
+// because an operator reading a hash should not think it is a person.
+async function vDisclosure(v) {
+  const d = await api('GET', '/admin/disclosure');
+  const rows = d.data.buckets.map((b) => `<tr>
+      <td><code>${esc(b.bucket)}</code></td>
+      <td>${b.limit}</td>
+      <td>${Math.round(b.window_ms / 60000)} دقيقة</td>
+      <td>${b.refusals_24h}</td>
+      <td>${b.viewers_refused_24h}</td>
+      <td class="muted">${esc(b.description || '')}</td>
+    </tr>`).join('');
+  const viewers = d.data.top_refused_viewers.map((r) => `<tr>
+      <td><code>${esc(String(r.viewer).slice(0, 14))}…</code></td>
+      <td>${esc(r.bucket)}</td><td>${r.refusals}</td>
+    </tr>`).join('');
+  v.innerHTML = `<div class="card"><h3>حدود الكشف لكل نافذة</h3>
+      <table><thead><tr><th>المورد</th><th>الحد</th><th>النافذة</th><th>رفض ٢٤س</th><th>زائرون مرفوضون</th><th>الوصف</th></tr></thead>
+      <tbody>${rows}</tbody></table>
+      <p class="muted" style="margin-top:10px">الحد الأقصى للإزاحة: ${d.data.max_offset_rows} صف — بعدها يُطلب <code>after_id</code> فقط.</p>
+    </div>
+    <div class="card" style="margin-top:16px"><h3>الأكثر رفضًا في ٢٤ ساعة</h3>
+      <table><thead><tr><th>الزائر</th><th>المورد</th><th>مرات الرفض</th></tr></thead>
+      <tbody>${viewers || '<tr><td colspan="3" class="muted">لا يوجد رفض مسجّل — وهذا هو الوضع الطبيعي</td></tr>'}</tbody></table>
+      <p class="muted" style="margin-top:10px">${esc(d.data.identity_note)}</p>
+    </div>`;
 }
 
 async function vNotifications(v) {

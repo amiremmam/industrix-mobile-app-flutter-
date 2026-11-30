@@ -73,8 +73,14 @@ test('catalog: search, taxonomy, brands, geo', async () => {
   const t = await call('GET', '/taxonomy/nodes?scheme=product');
   assert.equal(t.status, 200);
   assert.ok(t.json.data.length > 0);
+  // Brands used to return the whole table (271+) in one response, which was a
+  // single-request dump. It is paginated now: one page, no more. The count itself
+  // is what made it harvestable, so the assertion follows the new contract.
   const b = await call('GET', '/brands');
-  assert.ok(b.json.data.length >= 271);
+  assert.equal(b.status, 200);
+  assert.ok(b.json.data.length > 0);
+  assert.ok(b.json.data.length <= b.json.limit, 'a page is never the whole table');
+  assert.ok(b.json.limit <= 200);
   const g = await call('GET', '/geo/governorates');
   assert.equal(g.json.data.length, 27);
 });

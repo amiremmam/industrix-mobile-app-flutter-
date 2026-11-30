@@ -7,6 +7,7 @@ const { errorHandler } = require('./errors');
 const { get } = require('./db');
 
 const { resolveCorsOrigins, NODE_ENV, isProd, resolveApiUrl } = require('./config');
+const disclosure = require('./disclosure');
 const { requestLogger, logger } = require('./logging');
 const { rateLimit: rl } = require('express-rate-limit');
 
@@ -65,6 +66,29 @@ app.use(cors({
   credentials: false,
 }));
 app.use(express.json({ limit: '1mb' }));
+
+// Disclose the budget that applies to public listing reads, so a legitimate client
+// can pace itself instead of learning the cap by hitting it.
+//
+// This wraps res.writeHead because headers must be set BEFORE the response is
+// written: an earlier attempt used res.on('finish'), which fires after the bytes are
+// gone, so the headers silently never appeared.
+app.use((req, res, next) => {
+  const originalWriteHead = res.writeHead;
+  res.writeHead = function writeHeadWithBudget(...args) {
+    try {
+      if (req.disclosure_bucket) {
+        const b = disclosure.remaining(req, req.disclosure_bucket);
+        if (b && b.limit) {
+          res.setHeader('X-Disclosure-Limit', String(b.limit));
+          res.setHeader('X-Disclosure-Remaining', String(b.remaining));
+        }
+      }
+    } catch { /* headers are a courtesy, never a failure */ }
+    return originalWriteHead.apply(this, args);
+  };
+  return next();
+});
 // Separate buckets so an attacker hammering signup cannot exhaust the budget for
 // normal browsing, and upload traffic cannot starve login.
 const limiter = (windowMs, limit, name) => rl({
