@@ -171,7 +171,13 @@ jobs:
               grep -E '^not ok|error:' "/tmp/pg-$attempt.log" | head -10 | while IFS= read -r line; do
                 echo "::error title=pg-suite-run$attempt::$line"
               done
-              { echo "### PostgreSQL suite — run $attempt FAILED"; echo '```'; grep -E '^not ok|AssertionError|error:' "/tmp/pg-$attempt.log" | head -30; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+              # Print the WHOLE failure block (up to 40 lines after `not ok`), not just
+              # the `error:` header line. A previous version of this step reported
+              # only "error: |-", which named the failing test but not one word of
+              # why it failed — the diagnosis then needed a local reproduction.
+              awk '/^not ok /{p=1} p{print; n++} n>=40{exit}' "/tmp/pg-$attempt.log" | head -40
+              { echo "### PostgreSQL suite — run $attempt FAILED"; echo '```'; awk '/^not ok /{p=1} p{print; n++} n>=40{exit}' "/tmp/pg-$attempt.log" | head -40; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+              awk '/^not ok /{p=1; print "::error title=pg-suite-run'"$attempt"'::" $0}' "/tmp/pg-$attempt.log" | head -5
               exit 1
             fi
           done
