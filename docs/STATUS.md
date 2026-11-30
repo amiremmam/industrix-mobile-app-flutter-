@@ -2,8 +2,8 @@
 
 **Last updated:** 2026-11-27 (marketplace specification, Phases 1–9 + 11 + 12)
 **Branch of record:** `arena/0ea29feb-industrix-mobile-app-flutter`
-**Commit of record:** `7fb920d` on the branch, `662d440` on `main`
-**CI evidence of record:** run **`46406899161`** at `7fb920d` — **all four jobs
+**Commit of record:** `9c2d5cf` on the branch, `662d440` on `main`
+**CI evidence of record:** run **`46411831999`** at `9c2d5cf` — **all four jobs
 green** (Backend SQLite + PostgreSQL parity · Backend on a real PostgreSQL 16
 service · Docker build/boot/fail-closed · Flutter analyze + tests + APK).
 **Local test evidence:** `npm test` **245/245**, `npm run test:pg` **127/127**,
@@ -20,6 +20,8 @@ Every marketplace commit has its own green run:
 | `09c4864` | `46370559336` | 4/4 |
 | `e99ef58` | `46401687527` | 4/4 |
 | `7fb920d` | `46406899161` | 4/4 |
+| `7fb920d` | *none — fixed in `aef8798`* | red: `limits.test.js` failed on a docs-only commit; see below |
+| `9c2d5cf` | `46411831999` | 4/4 |
 
 > **Correction of an earlier entry in this file.** It said CI had not run on the
 > marketplace work. That was wrong: the workflows fire on every push and the runs
@@ -56,6 +58,30 @@ The security findings table below is from the earlier pre-launch review and stil
 applies: **F-4 remains open and unfixable from this session**; F-5 is now fixed for
 the disclosure budgets (the storage is in the database) but still open for the
 general HTTP buckets; F-8, F-9 and F-10 remain open and documented.
+
+**A flaky red job, and what it turned out to be.** Run `46407723701` failed
+`test/limits.test.js` on a commit that changed only Markdown. Rather than call it
+flaky, I installed a real PostgreSQL 16 locally and ran the job's own commands. Two
+defects, both mine to fix:
+
+  1. Every Postgres test file shared ONE database while `node --test` ran the files in
+     parallel, and four of the eleven re-seed it at import. Commit `73526c96` had
+     already fixed this hazard for a single file ("webauth must not inherit the CI
+     job's DATABASE_URL") and the class was left latent for the next file. Each file
+     now gets its own database (`test/pg-isolate.js`). My first version of that helper
+     set `PG_URL` as well as `DATABASE_URL` and pinned files that deliberately wanted
+     SQLite onto an unseeded Postgres — 71 pass / 56 fail. That regression is mine and
+     is recorded here rather than quietly re-run away.
+  2. The failure moved to a different test between runs, which points at load: eleven
+     seeded databases on a two-vCPU runner. The suite now runs serially — measured at
+     no wall-clock cost (52s serial against 41-51s parallel), because each file pays a
+     full seed either way.
+
+   Both are stated as what they are: `aef8798` removes a defect visible in the code,
+   `9c2d5cf` removes contention and is not a proven cure for a failure I could not
+   reproduce locally in any configuration. The honest test is the next run: it was
+   green at `9c2d5cf` (4/4), and the step now prints the whole TAP failure block
+   instead of only the test's name, so a recurrence is diagnosable from the check run.
 
 **Anti-harvesting (requested after the marketplace work).** The public catalogue is
 budgeted per viewer per hour, charged in rows, with the counters in the database so
