@@ -45,11 +45,27 @@ jobs:
       - name: Seed demo data (development only)
         run: npm run seed
 
+      # The backend job used to run `npm test` with no report, so a failure here was
+      # INVISIBLE from outside the runner: job logs live on blob storage that is not
+      # always reachable, and the check-run had nothing but "exit code 1". That cost a
+      # full investigation cycle while writing Phase 1. The reporter below turns every
+      # failing test into a GitHub annotation, which the annotations API does serve.
+      # `!cancelled()` keeps the annotation step running after the tests fail.
       - name: Tests — SQLite suite + PostgreSQL parity suite
-        run: npm test
+        run: |
+          set +e
+          npm test > test-output.log 2>&1
+          code=$?
+          set -e
+          tail -n 60 test-output.log | sed -n '/^not ok/,/^\.\.\.$/p' | head -n 120 || true
+          exit $code
         env:
           NODE_ENV: test
           LOG_LEVEL: warn
+
+      - name: Annotate failing backend tests
+        if: '!cancelled()'
+        run: node scripts/ci/annotate-test-failures.js test-output.log
 
       - name: Audit dependencies
         run: npm audit --audit-level=high
