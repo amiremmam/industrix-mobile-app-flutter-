@@ -2,8 +2,8 @@
 
 **Last updated:** 2026-11-27 (Phase 2 — hub consolidation)
 **Branch of record:** `arena/0ea29feb-industrix-mobile-app-flutter`
-**Commit of record:** `eb04a19` on the branch, `662d440` on `main`
-**CI evidence of record:** run **`46520234155`** at `eb04a19` — **all four jobs
+**Commit of record:** `fa18f3d` on the branch, `662d440` on `main`
+**CI evidence of record:** run **`46521656807`** at `fa18f3d` — **all four jobs
 green** (Backend SQLite + PostgreSQL parity · Backend on a real PostgreSQL 16
 service · Docker build/boot/fail-closed · Flutter analyze + tests + APK).
 **Local test evidence:** `npm test` **290/290**, `npm run test:pg` **172/172**,
@@ -36,6 +36,7 @@ Every marketplace commit has its own green run:
 | `f6777d6` | `46515204435` | red: two sheets' tests, and backend `ECONNRESET` — see below |
 | `283a6d6` | `46519245223` | backend 4/4 green; Flutter red at the **APK** step (Gradle download) |
 | `eb04a19` | `46520234155` | 4/4 — analyze, 45 tests and the APK all green |
+| `fa18f3d` | `46521656807` | 4/4 — the docs commit, verified rather than assumed |
 
 > **Correction of an earlier entry in this file.** It said CI had not run on the
 > marketplace work. That was wrong: the workflows fire on every push and the runs
