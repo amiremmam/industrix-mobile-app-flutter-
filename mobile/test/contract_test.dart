@@ -28,15 +28,20 @@ import 'package:industrix/core/storage/token_store.dart';
 
 const _headers = {'content-type': 'application/json; charset=utf-8'};
 
-Map<String, dynamic> _fixture(String name) {
+/// The raw fixture text, with a diagnostic that says what to run when it is absent.
+/// Used by _clientServing, so a missing capture fails with an instruction rather than
+/// an IOError — and so this helper is not dead code, which `flutter analyze` treats as
+/// a warning and CI treats as a failure.
+String _fixtureText(String name) {
   final file = File('test/fixtures/$name.json');
-  expect(file.existsSync(), isTrue, reason: 'missing fixture $name.json — run npm run gen:mobile-fixtures');
-  return jsonDecode(file.readAsStringSync()) as Map<String, dynamic>;
+  expect(file.existsSync(), isTrue,
+      reason: 'missing fixture $name.json — run (cd backend && npm run gen:mobile-fixtures)');
+  return file.readAsStringSync();
 }
 
 /// An ApiClient wired to one recorded payload, so the real decoding path is used.
 ApiClient _clientServing(String fixture) {
-  final body = File('test/fixtures/$fixture.json').readAsStringSync();
+  final body = _fixtureText(fixture);
   return ApiClient(
     client: MockClient((_) async => http.Response(body, 200, headers: _headers)),
     store: MemoryTokenStore({'ix_api_base': 'https://fixture.test/api/v1'}),
