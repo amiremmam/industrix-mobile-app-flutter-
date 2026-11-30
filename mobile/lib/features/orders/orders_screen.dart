@@ -5,6 +5,7 @@ import '../../core/l10n/app_strings.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/util/formatting.dart';
 import 'shipment_sheets.dart';
+import 'service_orders_sheet.dart';
 
 class OrdersScreen extends StatefulWidget {
   const OrdersScreen({super.key, this.api});
@@ -47,10 +48,39 @@ class _OrdersScreenState extends State<OrdersScreen> {
           );
         }
         final items = snap.data?.items ?? const [];
-        if (items.isEmpty) return Center(child: Text(AppStrings.get('noOrders', locale)));
-        return RefreshIndicator(
-          onRefresh: () async => _reload(),
-          child: ListView.builder(
+        // The service-orders entry point lives here rather than behind a new tab
+        // because it is part of the same question: "what did I order?".
+        final withServices = Column(children: [
+          Align(
+            alignment: AlignmentDirectional.centerEnd,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+              child: TextButton.icon(
+                onPressed: () => showModalBottomSheet<void>(
+                  context: context,
+                  isScrollControlled: true,
+                  builder: (_) => ServiceOrdersSheet(api: widget.api),
+                ),
+                icon: const Icon(Icons.handyman_outlined, size: 18),
+                label: Text(AppStrings.get('serviceOrders', locale)),
+              ),
+            ),
+          ),
+          Expanded(
+            child: items.isEmpty
+                ? Center(child: Text(AppStrings.get('noOrders', locale)))
+                : _list(context, items),
+          ),
+        ]);
+        return withServices;
+      },
+    );
+  }
+
+  Widget _list(BuildContext context, List<dynamic> items) {
+    return RefreshIndicator(
+      onRefresh: () async => _reload(),
+      child: ListView.builder(
             itemCount: items.length,
             itemBuilder: (context, i) {
               final o = items[i] as Map<String, dynamic>;
@@ -82,8 +112,6 @@ class _OrdersScreenState extends State<OrdersScreen> {
             },
           ),
         );
-      },
-    );
   }
 
   void _showOrder(Map<String, dynamic> o) {

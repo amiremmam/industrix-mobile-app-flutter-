@@ -137,6 +137,7 @@ app.use('/api/v1', require('./routes/interests'));
 app.use('/api/v1', require('./routes/admin'));
 app.use('/api/v1', require('./routes/ratings'));
 app.use('/api/v1', require('./routes/meta'));
+app.use('/api/v1', require('./routes/services'));
 
 // Static clients (web platform + admin dashboard)
 const root = path.join(__dirname, '..', '..');

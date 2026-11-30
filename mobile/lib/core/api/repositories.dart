@@ -96,6 +96,60 @@ class TradingRepository {
   Future<void> markNotificationsRead() async => _api.patch('/notifications/read-all', {});
 }
 
+/// Phase 1 — installation and consultation work.
+///
+/// Nothing here decides who may act: the server refuses a buyer performing a
+/// provider-only step, a foreign company reading someone else's order, and the
+/// `tech_receipt -> warranty` move while no warranty period is configured. The
+/// client's job is to offer only what the caller could plausibly do, not to enforce.
+class ServicesRepository {
+  ServicesRepository(this._api);
+  final ApiClient _api;
+
+  /// Orders the caller's companies are a party to (as buyer or as provider).
+  Future<Paged> orders({String? kind}) async => Paged.from(
+      await _api.getEnvelope('/service-orders?limit=200${kind == null ? '' : '&kind=$kind'}'));
+
+  /// One order with its status trail.
+  Future<Map<String, dynamic>> order(int id, {String kind = 'installation'}) async =>
+      (await _api.get('/service-orders/$id?kind=$kind')) as Map<String, dynamic>;
+
+  /// Advance an order. The server's transition table decides whether this is legal.
+  Future<Map<String, dynamic>> setStatus(int id, String status,
+          {String kind = 'installation', String? note, String? scheduledFor}) async =>
+      (await _api.patch('/service-orders/$id/status?kind=$kind', {
+        'status': status,
+        if (note != null) 'note': note,
+        if (scheduledFor != null) 'scheduled_for': scheduledFor,
+      })) as Map<String, dynamic>;
+
+  /// The caller's own capability, or null when it has declared none.
+  Future<Map<String, dynamic>?> myCapability({int? companyId}) async {
+    final data = await _api.get('/providers/me${companyId == null ? '' : '?company_id=$companyId'}');
+    return data == null ? null : data as Map<String, dynamic>;
+  }
+
+  Future<Map<String, dynamic>> declareCapability(Map<String, dynamic> body) async =>
+      (await _api.post('/providers/me', body)) as Map<String, dynamic>;
+
+  /// Open requests this provider is eligible for. 403 without `services.provide`.
+  Future<Paged> openRequests({String? capability}) async => Paged.from(await _api
+      .getEnvelope('/service-requests${capability == null ? '' : '?capability=$capability'}'));
+
+  Future<Map<String, dynamic>> makeOffer(int requestId, Map<String, dynamic> body) async =>
+      (await _api.post('/service-requests/$requestId/offers', body)) as Map<String, dynamic>;
+
+  /// Award a request. `offer_id` makes the server record the source as
+  /// `marketplace_offer`, which is why the client does not send `source` itself.
+  Future<Map<String, dynamic>> award(int requestId,
+          {required int providerCompanyId, int? offerId, num? amount}) async =>
+      (await _api.post('/service-requests/$requestId/assign', {
+        'provider_company_id': providerCompanyId,
+        if (offerId != null) 'offer_id': offerId,
+        if (amount != null) 'amount': amount,
+      })) as Map<String, dynamic>;
+}
+
 class AuthRepository {
   AuthRepository(this._api);
   final ApiClient _api;

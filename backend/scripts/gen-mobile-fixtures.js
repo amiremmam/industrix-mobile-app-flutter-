@@ -45,6 +45,61 @@ const outDir = path.join(__dirname, '..', '..', 'mobile', 'test', 'fixtures');
   if (login.status !== 200) throw new Error(`login failed: ${JSON.stringify(login.body)}`);
   const token = login.body.data.accessToken;
 
+  /**
+   * Put one real service order in the database and return its list payload.
+   *
+   * Deliberately idempotent-friendly and self-contained: it uses the seeded demo
+   * accounts, and it disables nothing. If `services.installation` is dark the request
+   * is never created, so the flag is switched on here through the admin API — the same
+   * switch an operator would use — rather than by editing the data directly.
+   */
+  async function captureServiceOrder() {
+    const admin = (await call('POST', '/auth/login', { identifier: 'admin@industrix.local', password: 'Admin123!' })).body.data.accessToken;
+    const buyer = (await call('POST', '/auth/login', { identifier: 'factory@demo.local', password: 'Factory123!' })).body.data.accessToken;
+    const supplier = (await call('POST', '/auth/login', { identifier: 'supplier@demo.local', password: 'Supplier123!' })).body.data.accessToken;
+
+    await call('PATCH', '/admin/feature-flags/services.installation', { enabled: true }, admin);
+
+    const me = (await call('GET', '/me', null, buyer)).body.data;
+    const buyerCompany = me.companies[0].id;
+    const supplierUser = (await call('GET', '/me', null, supplier)).body.data;
+    const supplierCompany = supplierUser.companies[0].id;
+
+    const rfq = await call('POST', '/rfqs', {
+      buyer_company_id: buyerCompany,
+      title: 'Turkib khat intaj',
+      items: [{ description: 'خط إنتاج', qty: 1 }],
+      recipient_company_ids: [supplierCompany],
+    }, buyer);
+    if (rfq.status !== 201) return (await call('GET', '/service-orders', null, buyer)).body;
+
+    const quote = await call('POST', `/rfqs/${rfq.body.data.id}/quotes`, {
+      supplier_company_id: supplierCompany,
+      lines: [{ description: 'خط إنتاج', qty: 1, unit_price: 5000, currency: 'EGP' }],
+      add_ons: [{ kind: 'services', amount: 750, currency: 'EGP' }],
+      installation_available: true,
+      installation_scope: 'تركيب وتشغيل',
+      installation_days: 3,
+    }, supplier);
+    if (quote.status !== 201) return (await call('GET', '/service-orders', null, buyer)).body;
+
+    await call('POST', '/cart', { quote_id: quote.body.data.id, quantity: 1, include_installation: true }, buyer);
+    const co = await call('POST', '/cart/checkout', { idempotency_key: `fixture-${Date.now()}` }, buyer);
+    if (co.status !== 201) return (await call('GET', '/service-orders', null, buyer)).body;
+
+    // The demo supplier cannot install, so the request is open. Award it to the
+    // seeded installer, which is ACTIVE, so the captured order has a real provider.
+    const installer = (await call('POST', '/auth/login', { identifier: 'installer@demo.local', password: 'Install123!' })).body.data.accessToken;
+    const marketplace = (await call('GET', '/service-requests', null, installer)).body;
+    const target = (marketplace && marketplace.data && marketplace.data[0]) || null;
+    if (target) {
+      const installerUser = (await call('GET', '/me', null, installer)).body.data;
+      const providerCompany = installerUser.companies[0].id;
+      await call('POST', `/service-requests/${target.id}/assign`, { provider_company_id: providerCompany }, buyer);
+    }
+    return (await call('GET', '/service-orders', null, buyer)).body;
+  }
+
   // The endpoints the mobile client actually uses. Adding one here is how a new
   // screen gets its contract pinned.
   const captures = {
@@ -57,6 +112,12 @@ const outDir = path.join(__dirname, '..', '..', 'mobile', 'test', 'fixtures');
     notifications: (await call('GET', '/notifications', null, token)).body,
     me: (await call('GET', '/me', null, token)).body,
     companies_ratings: (await call('GET', '/companies/1/ratings', null, token)).body,
+    // Phase 1: a REAL service order, not an empty envelope. An empty fixture would
+    // pin nothing — the screen's whole job is rendering populated rows. So this drives
+    // the actual path: the demo factory buys the demo supplier's quote with
+    // installation, the demo installer (seeded ACTIVE) wins the open request, and the
+    // resulting order is captured as the buyer sees it.
+    service_orders: await captureServiceOrder(),
   };
 
   // NORMALISATION — necessary, and the reason is worth recording. Two runs of this

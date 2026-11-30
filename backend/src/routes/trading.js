@@ -15,6 +15,13 @@ const pricing = require('../pricing');
 const notifications = require('../notifications');
 const payments = require('../payments');
 const flags = require('../flags');
+// Phase 1: a charged service becomes a request with an owner. `createServiceRequest`
+// returns null when `services.installation` is dark, which is how checkout keeps its
+// exact previous behaviour with the flag off.
+const serviceEngine = require('../services');
+const createServiceRequest = (args) => serviceEngine.createRequestForCartLine(args);
+const supplierCapable = (companyId, capability) => serviceEngine.isEligible(companyId, capability).eligible;
+const assignProvider = serviceEngine.assign;
 const disclosure = require('../disclosure');
 const RFQ_STATUSES = ['draft', 'open', 'quoted', 'awarded', 'closed', 'cancelled'];
 const ORDER_STATUSES = ['confirmed', 'preparing', 'shipped', 'delivered', 'completed', 'cancelled'];
@@ -1056,6 +1063,8 @@ router.post('/cart/checkout', authRequired, validate(z.object({
       const masterId = master.id;
       const children = [];
       let net = 0; let vat = 0; let ship = 0; let services = 0;
+      // child order id per supplier, so the service request can point at the line it came from
+      const childIdBySupplier = new Map();
 
       for (const [supplierId, lines] of bySupplier) {
         const t = lines.reduce((acc, { quote }) => {
@@ -1079,6 +1088,7 @@ router.post('/cart/checkout', authRequired, validate(z.object({
         run('INSERT INTO order_status_history (order_id, from_status, to_status, changed_by) VALUES (?,?,?,?)',
           [child.id, null, 'confirmed', req.user.id]);
         children.push(Number(child.id));
+        childIdBySupplier.set(Number(supplierId), Number(child.id));
         net += t.net; vat += t.vat; ship += t.shipping; services += t.services;
       }
 
@@ -1087,6 +1097,44 @@ router.post('/cart/checkout', authRequired, validate(z.object({
         [round2(net), round2(vat), round2(ship), round2(services), round2(net + vat + ship + services), masterId]);
       run('INSERT INTO master_order_status_history (master_order_id, from_status, to_status, changed_by) VALUES (?,?,?,?)',
         [masterId, null, 'placed', req.user.id]);
+
+      // ── Phase 1: the service the buyer was charged for gets an order ──────
+      //
+      // Until now `include_installation` was priced into services_total and nothing
+      // was written: money attached to no order, no owner and no state. This is that
+      // missing record. It is written inside the same transaction as the sale, so a
+      // rollback cannot leave a charged service without its order — or an order
+      // without the charge that justifies it.
+      //
+      // The provider is the SUPPLIER when it is able to install, and nobody when it is
+      // not. An unowned request is a deliberate, nameable state ("open, waiting for a
+      // provider") rather than an omission: it stays visible to eligible third-party
+      // providers instead of being silently dropped.
+      for (const [supplierId, lines] of bySupplier) {
+        const childId = childIdBySupplier.get(Number(supplierId));
+        for (const { item, quote } of lines) {
+          if (!item.include_installation) continue;
+          const qt = quoteTotals(quote.id);
+          if (!qt.services) continue; // nothing was charged; nothing to own
+          const request = createServiceRequest({
+            masterOrderId: masterId,
+            orderId: childId,
+            buyerCompanyId: buyer,
+            capability: 'installation',
+            scope: quote.installation_scope || null,
+            amount: qt.services,
+          });
+          if (!request) continue; // the flag is off: behave exactly as before
+          // The quoting supplier may install, but only if it actually can. A supplier
+          // without an active capability leaves the request OPEN rather than being
+          // handed work it cannot do.
+          if (supplierCapable(supplierId, 'installation')) {
+            assignProvider(req.user.id, request.id, {
+              providerCompanyId: supplierId, source: 'supplier_bundled', amount: qt.services, actorIp: req.ip,
+            });
+          }
+        }
+      }
       // The cart is emptied only as part of the same transaction: a failed
       // checkout must leave the buyer's cart exactly as it was.
       run('DELETE FROM cart_items WHERE buyer_company_id = ?', [buyer]);
@@ -1171,6 +1219,25 @@ router.patch('/master-orders/:id/status', authRequired, validate(z.object({
     if (changed.changes !== 1) throw conflict('The master order status changed concurrently; reload and retry');
     run('INSERT INTO master_order_status_history (master_order_id, from_status, to_status, changed_by, note) VALUES (?,?,?,?,?)',
       [m.id, m.status, to, req.user.id, req.validated.note || null]);
+
+    // ── Phase 1: cancelling the sale must stop the work it paid for ──────────
+    //
+    // A service order outliving the order that funded it is a promise to a provider
+    // that nobody is paying for. Cancelling the master order therefore cancels every
+    // service request under it, and any service order already assigned.
+    if (to === 'cancelled') {
+      for (const r of query("SELECT * FROM service_requests WHERE master_order_id = ? AND status <> 'cancelled'", [m.id])) {
+        const table = r.capability === 'consultation' ? 'consultation_orders' : 'installation_orders';
+        const live = get(`SELECT * FROM ${table} WHERE request_id = ? AND status NOT IN ('completed','closed','cancelled')`, [r.id]);
+        if (live) {
+          run(`UPDATE ${table} SET status = 'cancelled', updated_at = CURRENT_TIMESTAMP WHERE id = ?`, [live.id]);
+          run(`INSERT INTO service_events (kind, order_id, from_status, to_status, actor_user_id, note)
+               VALUES (?,?,?,?,?,?)`, [r.capability, live.id, live.status, 'cancelled', req.user.id,
+            'master order cancelled']);
+        }
+        run("UPDATE service_requests SET status = 'cancelled', updated_at = CURRENT_TIMESTAMP WHERE id = ?", [r.id]);
+      }
+    }
     audit(req.user.id, 'master_order.status', 'master_order', m.id, { status: m.status }, { status: to }, req.ip);
     res.json({ data: { ...get('SELECT * FROM master_orders WHERE id = ?', [m.id]), child_orders: childOrdersOf(m.id) } });
   } catch (e) { next(e); }

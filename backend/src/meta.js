@@ -12,7 +12,7 @@
 // router turns "the app drifted from the API" from a discovery into a red build.
 // ─────────────────────────────────────────────────────────────────────────────
 const ROUTE_MODULES = [
-  'catalog', 'trading', 'admin', 'ratings', 'interests', 'auth', 'meta',
+  'catalog', 'trading', 'admin', 'ratings', 'interests', 'auth', 'meta', 'services',
 ];
 
 /** Every path a router module registers, with its methods. */

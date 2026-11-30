@@ -1,0 +1,22 @@
+{
+  "data": [
+    {
+      "id": 1,
+      "master_order_id": 1,
+      "request_id": 1,
+      "assignment_id": 1,
+      "buyer_company_id": 1,
+      "provider_company_id": 3,
+      "status": "pending",
+      "warranty_until": null,
+      "scheduled_for": null,
+      "currency": "EGP",
+      "amount": 750,
+      "created_at": "<timestamp>",
+      "updated_at": "<timestamp>",
+      "provider_ar": "شركة التعاون للتركيبات الميكانيكية",
+      "buyer_ar": "مصنع السعادة للأسمنت",
+      "kind": "installation"
+    }
+  ]
+}

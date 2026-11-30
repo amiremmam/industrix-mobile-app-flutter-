@@ -23,6 +23,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:industrix/core/api/api_client.dart';
+import 'package:industrix/core/api/repositories.dart';
 import 'package:industrix/core/api/generated_paths.dart';
 import 'package:industrix/core/storage/token_store.dart';
 
@@ -50,6 +51,25 @@ ApiClient _clientServing(String fixture) {
 
 void main() {
   group('shape: recorded backend payloads still match what the app reads', () {
+    test('a service order carries an owner, a state and an amount', () async {
+      // Phase 1's acceptance test, checked from the client side: the order the app
+      // renders must have someone who is responsible and a state they can advance.
+      // A payload without provider_company_id would be money charged to nobody, which
+      // is the defect this phase exists to close.
+      final api = _clientServing('service_orders');
+      final page = Paged.from(await api.getEnvelope('/service-orders'));
+      expect(page.items, isNotEmpty, reason: 'the fixture must contain a real order, not an empty envelope');
+      final o = page.items.first as Map<String, dynamic>;
+      expect(o['id'], isA<int>());
+      expect(o['provider_company_id'], isA<int>(), reason: 'a service order must have an owner');
+      expect(o['status'], isA<String>());
+      expect(o['kind'], isA<String>());
+      expect(o['amount'], isNotNull);
+      // The screen names the provider; without this field it would show a blank row.
+      expect(o['provider_ar'], isA<String>());
+      expect(['installation', 'consultation'], contains(o['kind']));
+    });
+
     test('login returns an access token and a user the app can name', () async {
       final api = _clientServing('login');
       final d = await api.post('/auth/login', {'identifier': 'x', 'password': 'y'})

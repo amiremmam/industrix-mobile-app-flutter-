@@ -9,6 +9,7 @@ import 'package:industrix/core/api/api_client.dart';
 import 'package:industrix/core/api/repositories.dart';
 import 'package:industrix/core/auth/auth_repository.dart';
 import 'package:industrix/core/storage/token_store.dart';
+import 'package:industrix/features/orders/service_orders_sheet.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 /// Widget tests never touch Firebase or a real network: a fake auth gateway and
@@ -325,4 +326,74 @@ void main() {
         reason: 'the failed profile load must be recoverable: ${_visibleTexts(tester)}');
   });
 
+
+  _serviceOrderSheetTests();
+}
+
+/// Phase 1 — the service-orders sheet.
+///
+/// This is a widget test against a mocked HTTP client, so it proves the screen decodes
+/// the real payload shape and offers the right action, not that a network round trip
+/// works. That distinction is the same one the contract tests make.
+void _serviceOrderSheetTests() {
+  MockClient serviceMock({String status = 'pending'}) => MockClient((req) async {
+        final path = req.url.path;
+        if (path.endsWith('/service-orders')) {
+          return http.Response(
+              jsonEncode({
+                'data': [
+                  {
+                    'id': 7,
+                    'master_order_id': 3,
+                    'provider_company_id': 3,
+                    'buyer_company_id': 1,
+                    'status': status,
+                    'kind': 'installation',
+                    'currency': 'EGP',
+                    'amount': 750,
+                    'warranty_until': null,
+                    'provider_ar': 'شركة التركيبات',
+                  }
+                ]
+              }),
+              200,
+              headers: _json);
+        }
+        return http.Response(jsonEncode({'data': {}}), 200, headers: _json);
+      });
+
+  testWidgets('the service-orders sheet lists a real order with its provider and state',
+      (tester) async {
+    await tester.pumpWidget(MaterialApp(
+      localizationsDelegates: const [
+        DefaultMaterialLocalizations.delegate,
+        DefaultWidgetsLocalizations.delegate,
+      ],
+      home: Scaffold(
+        body: ServiceOrdersSheet(
+          api: ApiClient(client: serviceMock(), store: MemoryTokenStore()),
+        ),
+      ),
+    ));
+    await tester.pumpAndSettle();
+    // The provider is named: before this phase the buyer could not tell who, or whether
+    // anyone, was responsible for the installation they paid for.
+    expect(find.textContaining('شركة التركيبات'), findsOneWidget,
+        reason: 'visible: ${_visibleTexts(tester)}');
+    expect(find.textContaining('#7'), findsOneWidget);
+  });
+
+  testWidgets('a pending order offers acceptance rather than a dead screen', (tester) async {
+    await tester.pumpWidget(MaterialApp(
+      home: Scaffold(
+        body: ServiceOrdersSheet(
+          api: ApiClient(client: serviceMock(), store: MemoryTokenStore()),
+        ),
+      ),
+    ));
+    await tester.pumpAndSettle();
+    // At least one advance action is rendered for a live order.
+    expect(find.byType(OutlinedButton), findsWidgets,
+        reason: 'visible: ${_visibleTexts(tester)}');
+  });
 }

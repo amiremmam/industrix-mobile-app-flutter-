@@ -221,6 +221,31 @@ async function main() {
     }
   }
 
+  // ── Demo provider capability (Phase 1) ────────────────────────────────────
+  //
+  // The demo installer is ACTIVE so the marketplace screens have something real to
+  // list. The demo supplier is deliberately left WITHOUT the capability: that is the
+  // case the phase exists to handle — a supplier sells an installation it cannot
+  // perform, and the request must stay open rather than be dropped.
+  //
+  // `service_warranty_days` is NOT seeded on purpose. OD-09 is undecided, and a seeded
+  // default would be this project inventing a guarantee period. Until an operator sets
+  // it, an installation cannot move from tech_receipt to warranty — it refuses with
+  // `warranty_not_configured`, which is the correct behaviour, not a gap.
+  {
+    const installerCo = companyIds.installer;
+    if (installerCo && !get("SELECT 1 AS x FROM service_provider_profiles WHERE company_id = ? AND capability = 'installation'", [installerCo])) {
+      run(`INSERT INTO service_provider_profiles (company_id, capability, status, lead_days, certifications, reviewed_at)
+           VALUES (?, 'installation', 'active', 7, 'شهادة تركيب معتمدة', CURRENT_TIMESTAMP)`, [installerCo]);
+      // Coverage: the demo installer serves Cairo and Alexandria.
+      for (const g of ['القاهرة', 'الإسكندرية']) {
+        if (govIds[g] && !get('SELECT 1 AS x FROM company_service_areas WHERE company_id = ? AND governorate_id = ?', [installerCo, govIds[g]])) {
+          run('INSERT INTO company_service_areas (company_id, governorate_id) VALUES (?,?)', [installerCo, govIds[g]]);
+        }
+      }
+    }
+  }
+
   // ── Demo products + offers (from legacy 7) ─────────────────────────────
   //
   // This block used to assume the taxonomy existed: when `industrix.db` was

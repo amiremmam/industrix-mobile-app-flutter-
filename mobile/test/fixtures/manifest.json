@@ -64,5 +64,10 @@
       "count",
       "ratings"
     ]
+  },
+  {
+    "name": "service_orders",
+    "shape": "array",
+    "keys": []
   }
 ]
