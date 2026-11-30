@@ -127,7 +127,12 @@ class _ServiceOrdersSheetState extends State<ServiceOrdersSheet> {
     final status = (o['status'] ?? '').toString();
     final kind = (o['kind'] ?? 'installation').toString();
     final color = statusColor(status, Theme.of(context).brightness);
-    final next = <String>{_providerNext[status], _buyerNext[status]}.whereType<String>().toList();
+    // The map lookups are nullable; a set literal typed <String> would reject them
+    // before whereType could filter. Typing the literal as <String?> keeps the nulls
+    // out of the final list instead of failing to compile.
+    final next = <String?>{_providerNext[status], _buyerNext[status]}
+        .whereType<String>()
+        .toList();
     return AppTheme.card(
       context,
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [

@@ -384,7 +384,13 @@ void _serviceOrderSheetTests() {
   });
 
   testWidgets('a pending order offers acceptance rather than a dead screen', (tester) async {
+    // Same delegates as the other test: without them the widget resolves its locale
+    // against a material app that has none, and the failure reads as a rendering bug.
     await tester.pumpWidget(MaterialApp(
+      localizationsDelegates: const [
+        DefaultMaterialLocalizations.delegate,
+        DefaultWidgetsLocalizations.delegate,
+      ],
       home: Scaffold(
         body: ServiceOrdersSheet(
           api: ApiClient(client: serviceMock(), store: MemoryTokenStore()),
