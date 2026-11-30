@@ -29,6 +29,18 @@ const DEFAULTS = {
   // answers `payment_not_configured`. The flag exists to switch that off entirely
   // (e.g. a deployment that must not store any payment intent at all).
   'payments.enabled': { enabled: true, description: 'Accept payment intent requests (no money moves while no provider is configured)' },
+
+  // ── Roadmap gates (docs/roadmap-to-flowchart-v4.md) ────────────────────────
+  // Every one of these defaults to OFF. A phase lands dark and is switched on when
+  // its end-to-end test is green, which is how "a table exists" is prevented from
+  // being mistaken for "the feature works" — the promise is made by the default,
+  // not by discipline.
+  'services.installation': { enabled: false, description: 'Installation orders and independent installation providers' },
+  'services.consultation': { enabled: false, description: 'Consultation orders and independent consultants' },
+  'hub.consolidation': { enabled: false, description: 'Hub receiving, inspection, storage and consolidation' },
+  'rfq.negotiation': { enabled: false, description: 'Clarifications, quote versions and negotiation history' },
+  'finance.settlement': { enabled: false, description: 'Commission policies, obligations and settlements (records only; no money moves)' },
+  'comms.threads': { enabled: false, description: 'Conversations linked to a business entity' },
 };
 
 function isKnown(key) { return Object.prototype.hasOwnProperty.call(DEFAULTS, key); }

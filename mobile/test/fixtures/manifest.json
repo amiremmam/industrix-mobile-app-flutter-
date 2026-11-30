@@ -1,0 +1,68 @@
+[
+  {
+    "name": "login",
+    "shape": "object",
+    "keys": [
+      "accessToken",
+      "refreshToken",
+      "user"
+    ]
+  },
+  {
+    "name": "meta_flags",
+    "shape": "array",
+    "keys": []
+  },
+  {
+    "name": "products",
+    "shape": "array",
+    "keys": []
+  },
+  {
+    "name": "taxonomy_roots",
+    "shape": "array",
+    "keys": []
+  },
+  {
+    "name": "orders",
+    "shape": "array",
+    "keys": []
+  },
+  {
+    "name": "rfqs",
+    "shape": "array",
+    "keys": []
+  },
+  {
+    "name": "notifications",
+    "shape": "array",
+    "keys": []
+  },
+  {
+    "name": "me",
+    "shape": "object",
+    "keys": [
+      "account_state",
+      "companies",
+      "email",
+      "full_name",
+      "id",
+      "locale",
+      "onboarding",
+      "permissions",
+      "phone",
+      "roles",
+      "status",
+      "theme"
+    ]
+  },
+  {
+    "name": "companies_ratings",
+    "shape": "object",
+    "keys": [
+      "average",
+      "count",
+      "ratings"
+    ]
+  }
+]

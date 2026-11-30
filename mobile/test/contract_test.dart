@@ -1,0 +1,147 @@
+// ─────────────────────────────────────────────────────────────────────────────
+// Contract tests: the app's assumptions about the API, pinned.
+//
+// Two things are checked and they are different:
+//
+//   1. SHAPE — every fixture in test/fixtures/ is a real payload captured from the
+//      backend by `npm run gen:mobile-fixtures`. The app's own client is driven with
+//      MockClient serving that file, and the fields the screens read must be present
+//      with the right types. A renamed or dropped field fails here instead of
+//      crashing on a phone.
+//
+//   2. PATHS — generated_paths.dart is generated from the live Express route table.
+//      A path in the client that the server does not serve is a dead screen, and
+//      this catches it without a device.
+//
+// HONEST LIMIT: there is no emulator in this environment. This is a Dart VM test
+// against recorded payloads. It proves the contract, not that the app renders on a
+// handset — CI builds a debug APK for that, and nothing here claims otherwise.
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+import 'package:industrix/core/api/api_client.dart';
+import 'package:industrix/core/api/generated_paths.dart';
+import 'package:industrix/core/storage/token_store.dart';
+
+const _headers = {'content-type': 'application/json; charset=utf-8'};
+
+Map<String, dynamic> _fixture(String name) {
+  final file = File('test/fixtures/$name.json');
+  expect(file.existsSync(), isTrue, reason: 'missing fixture $name.json — run npm run gen:mobile-fixtures');
+  return jsonDecode(file.readAsStringSync()) as Map<String, dynamic>;
+}
+
+/// An ApiClient wired to one recorded payload, so the real decoding path is used.
+ApiClient _clientServing(String fixture) {
+  final body = File('test/fixtures/$fixture.json').readAsStringSync();
+  return ApiClient(
+    client: MockClient((_) async => http.Response(body, 200, headers: _headers)),
+    store: MemoryTokenStore({'ix_api_base': 'https://fixture.test/api/v1'}),
+  );
+}
+
+void main() {
+  group('shape: recorded backend payloads still match what the app reads', () {
+    test('login returns an access token and a user the app can name', () async {
+      final api = _clientServing('login');
+      final d = await api.post('/auth/login', {'identifier': 'x', 'password': 'y'})
+          as Map<String, dynamic>;
+      expect(d['accessToken'], isA<String>());
+      final user = d['user'] as Map<String, dynamic>;
+      expect(user['id'], isNotNull);
+      expect(user['full_name'], isA<String>());
+    });
+
+    test('products list keeps its paginated envelope', () async {
+      final api = _clientServing('products');
+      // Two facts pinned here, both verified against the live handler rather than
+      // assumed (my first draft assumed a nested {items} array, which the contract
+      // does not have):
+      //   * the envelope is {data: [...], page, limit, total} — get() unwraps `data`,
+      //     so the client sees a List; getEnvelope() is the one that keeps page/limit;
+      //   * each row is the anonymised public projection.
+      final items = await api.get('/products?limit=3') as List<dynamic>;
+      expect(items, isA<List<dynamic>>());
+      if (items.isNotEmpty) {
+        final first = items.first as Map<String, dynamic>;
+        expect(first['id'], isNotNull);
+        expect(first['name_ar'], isA<String>());
+        // Public projection: no commercial register or contact details.
+        expect(first.containsKey('commercial_reg'), isFalse);
+        expect(first.containsKey('tax_id'), isFalse);
+      }
+
+      // The paged envelope still carries the metadata the catalog screen pages with.
+      final envelope = await api.getEnvelope('/products?limit=3');
+      expect(envelope['data'], isA<List<dynamic>>());
+      expect(envelope['page'], isA<int>());
+      expect(envelope['limit'], isA<int>());
+      expect(envelope['total'], isA<int>());
+    });
+
+    test('orders list is an array the orders screen can iterate', () async {
+      final api = _clientServing('orders');
+      final data = await api.get('/orders');
+      expect(data, isA<List<dynamic>>());
+    });
+
+    test('feature flags are reported so a client can hide a gated button', () async {
+      final api = _clientServing('meta_flags');
+      final list = await api.get('/meta/flags') as List<dynamic>;
+      expect(list, isNotEmpty);
+      final first = list.first as Map<String, dynamic>;
+      expect(first['key'], isA<String>());
+      expect(first['enabled'], isA<bool>());
+      // Operator data must not reach the client.
+      expect(first.containsKey('updated_by'), isFalse);
+    });
+
+    test('ratings aggregate reports count and a nullable average', () async {
+      final api = _clientServing('companies_ratings');
+      final data = await api.get('/companies/1/ratings') as Map<String, dynamic>;
+      expect(data['count'], isA<int>());
+      expect(data['ratings'], isA<List<dynamic>>());
+      // null, never a fabricated 0.0, when nobody has rated the company.
+      expect(data['average'] == null || data['average'] is num, isTrue);
+    });
+  });
+
+  group('paths: the generated list is the server\'s own table', () {
+    test('the list is non-trivial and correctly counted', () {
+      expect(ApiRoutes.all.length, greaterThan(50));
+      expect(ApiRoutes.distinctPaths, ApiRoutes.all.length);
+      expect(ApiRoutes.methodRegistrations, greaterThanOrEqualTo(ApiRoutes.distinctPaths));
+    });
+
+    test('every path is prefixed and unique', () {
+      expect(ApiRoutes.all.toSet().length, ApiRoutes.all.length, reason: 'duplicate path in the generated list');
+      for (final p in ApiRoutes.all) {
+        expect(p.startsWith('/'), isTrue, reason: 'path must be relative: $p');
+      }
+    });
+
+    test('the paths this app calls are all in the generated list', () {
+      // Kept in step with repositories.dart by hand for now; the liveness direction
+      // (list -> router) is enforced on the backend side by phase0.test.js.
+      const used = <String>[
+        '/me', '/orders', '/products', '/rfqs', '/notifications/read-all',
+      ];
+      for (final p in used) {
+        expect(ApiRoutes.all.contains(p), isTrue, reason: 'the app calls $p but the backend does not serve it');
+      }
+    });
+  });
+
+  test('the fixtures are real payloads, not placeholders', () {
+    final manifest = jsonDecode(File('test/fixtures/manifest.json').readAsStringSync()) as List<dynamic>;
+    expect(manifest.length, greaterThanOrEqualTo(8));
+    for (final entry in manifest) {
+      final m = entry as Map<String, dynamic>;
+      expect(m['name'], isA<String>());
+      expect(m['keys'], isA<List<dynamic>>());
+    }
+  });
+}

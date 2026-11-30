@@ -1,0 +1,21 @@
+{
+  "data": {
+    "user": {
+      "id": 1,
+      "email": "admin@industrix.local",
+      "phone": "01100000000",
+      "full_name": "Platform Admin",
+      "status": "active",
+      "account_type": "buyer",
+      "account_state": "verified",
+      "email_verified": true,
+      "locale": "ar",
+      "theme": "system",
+      "roles": [
+        "super_admin"
+      ]
+    },
+    "accessToken": "<jwt>",
+    "refreshToken": "<token>"
+  }
+}

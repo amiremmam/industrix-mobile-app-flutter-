@@ -1,0 +1,76 @@
+{
+  "data": [
+    {
+      "key": "matching.auto_match",
+      "enabled": true,
+      "source": "default",
+      "description": "Create a pricing request runs the matcher automatically"
+    },
+    {
+      "key": "matching.notify",
+      "enabled": true,
+      "source": "default",
+      "description": "Matched suppliers receive an in-app notification"
+    },
+    {
+      "key": "offers.lowest_price_alert",
+      "enabled": true,
+      "source": "default",
+      "description": "Alert the buyer when a strictly lower quote arrives"
+    },
+    {
+      "key": "deadlines.sweep",
+      "enabled": true,
+      "source": "default",
+      "description": "The deadline sweep sends reminders"
+    },
+    {
+      "key": "cart.multi_vendor",
+      "enabled": true,
+      "source": "default",
+      "description": "Allow a cart spanning more than one supplier"
+    },
+    {
+      "key": "payments.enabled",
+      "enabled": true,
+      "source": "default",
+      "description": "Accept payment intent requests (no money moves while no provider is configured)"
+    },
+    {
+      "key": "services.installation",
+      "enabled": false,
+      "source": "default",
+      "description": "Installation orders and independent installation providers"
+    },
+    {
+      "key": "services.consultation",
+      "enabled": false,
+      "source": "default",
+      "description": "Consultation orders and independent consultants"
+    },
+    {
+      "key": "hub.consolidation",
+      "enabled": false,
+      "source": "default",
+      "description": "Hub receiving, inspection, storage and consolidation"
+    },
+    {
+      "key": "rfq.negotiation",
+      "enabled": false,
+      "source": "default",
+      "description": "Clarifications, quote versions and negotiation history"
+    },
+    {
+      "key": "finance.settlement",
+      "enabled": false,
+      "source": "default",
+      "description": "Commission policies, obligations and settlements (records only; no money moves)"
+    },
+    {
+      "key": "comms.threads",
+      "enabled": false,
+      "source": "default",
+      "description": "Conversations linked to a business entity"
+    }
+  ]
+}

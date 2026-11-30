@@ -17,13 +17,13 @@ code, it says so.
 
 | | Value |
 |---|---|
-| Backend routes on `/api/v1` | 103 |
+| Backend routes on `/api/v1` | 105 registrations over 88 distinct paths (after Phase 0) |
 | Tables | 88 |
 | Unread tables (no reference in `src/`) | `conversations`, `messages`, `payment_settlements`, `payment_disputes`, `reviews`, `reports` |
-| `npm test` (SQLite) | 260 / 260 |
-| `npm run test:pg` (PostgreSQL 16.16) | 142 / 142 |
+| `npm test` (SQLite) | 273 / 273 (after Phase 0) |
+| `npm run test:pg` (PostgreSQL 16.16) | 155 / 155 (after Phase 0) |
 | CI | run `46428907878`, 4/4 — commit `6d88f1a` |
-| Mobile endpoints used | 11 of 103 |
+| Mobile endpoints used | 11 of 88 distinct paths — now *measured*, by the generated list, instead of noticed by hand |
 | Mobile client testability | `ApiClient({http.Client? client})` — a mock `http.Client` can be injected, so repository-level tests against real payloads are possible today without new dependencies (`mobile/pubspec.yaml` has only `flutter_test`; CI runs `flutter test` and builds a debug APK) |
 
 ---

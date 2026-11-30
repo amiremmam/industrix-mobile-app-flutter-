@@ -6,7 +6,7 @@
 **CI evidence of record:** run **`46424321030`** at `123e25e` — **all four jobs
 green** (Backend SQLite + PostgreSQL parity · Backend on a real PostgreSQL 16
 service · Docker build/boot/fail-closed · Flutter analyze + tests + APK).
-**Local test evidence:** `npm test` **245/245**, `npm run test:pg` **127/127**,
+**Local test evidence:** `npm test` **273/273**, `npm run test:pg` **155/155**,
 `npm audit --audit-level=high` **0 vulnerabilities**, zero skips.
 
 Every marketplace commit has its own green run:

@@ -66,13 +66,31 @@ async function main() {
     // reviewer decides what the public catalog shows, and the route refuses a
     // self-approval, so this must not be bundled into products.manage.
     ['products.review', 'مراجعة واعتماد المنتجات', 'Review and approve master products'],
+    // ── Roadmap gates (Phase 0, migration 014) ──────────────────────────────
+    // Named here as well as in the migration: the migration covers an existing
+    // deployment, the seed covers a fresh one, and the list is the same source of
+    // truth for both. Keeping them in step is asserted by test/phase0.test.js.
+    ['services.provide', 'تقديم خدمات التركيب والاستشارة', 'Provide installation and consulting services'],
+    ['hub.operate', 'تشغيل مركز التجميع', 'Operate a consolidation hub'],
+    ['finance.view', 'عرض الالتزامات المالية', 'View financial obligations'],
+    ['finance.settle', 'تحرير التسويات', 'Release settlements'],
+    ['finance.refund', 'اعتماد الاسترداد', 'Approve refunds'],
   ];
   for (const [key, ar, en] of perms)
     upsert('INSERT INTO permissions (key, name_ar, name_en) VALUES (?,?,?)', [key, ar, en]);
   const rolePerms = {
     super_admin: perms.map(p => p[0]),
-    staff: ['taxonomy.manage', 'products.manage', 'offers.manage', 'services.manage', 'reports.view', 'products.review'],
-    factory: [], supplier: ['offers.manage'], installer: ['services.manage'], logistics: ['services.manage'], freelancer: ['services.manage'], buyer: [],
+    // Staff may SEE financial obligations; releasing or refunding them is an
+    // owner-level action and is not granted here.
+    staff: ['taxonomy.manage', 'products.manage', 'offers.manage', 'services.manage', 'reports.view', 'products.review', 'finance.view'],
+    factory: [], supplier: ['offers.manage'],
+    // An installer and a freelancer may provide services; a logistics company may
+    // operate a hub. These are distinct authorities from services.manage, which is
+    // about maintaining the service listing rather than delivering one.
+    installer: ['services.manage', 'services.provide'],
+    logistics: ['services.manage', 'hub.operate'],
+    freelancer: ['services.manage', 'services.provide'],
+    buyer: [],
   };
   for (const [role, list] of Object.entries(rolePerms)) {
     const r = get('SELECT id FROM roles WHERE key = ?', [role]);

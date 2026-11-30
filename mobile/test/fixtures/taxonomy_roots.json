@@ -1,0 +1,46 @@
+{
+  "data": [
+    {
+      "id": 1,
+      "key": "product",
+      "name_ar": "تصنيف المنتجات",
+      "name_en": "Product Classification",
+      "description": "UNSPSC/GS1-inspired, Egypt-adapted"
+    },
+    {
+      "id": 2,
+      "key": "service",
+      "name_ar": "تصنيف الخدمات",
+      "name_en": "Service Classification",
+      "description": "Maintenance, install, commissioning…"
+    },
+    {
+      "id": 3,
+      "key": "sector",
+      "name_ar": "القطاعات الصناعية",
+      "name_en": "Industrial Sectors",
+      "description": "ISIC Rev.4-inspired"
+    },
+    {
+      "id": 4,
+      "key": "activity",
+      "name_ar": "الأنشطة الصناعية",
+      "name_en": "Industrial Activities",
+      "description": "ISIC Rev.4-inspired"
+    },
+    {
+      "id": 5,
+      "key": "specialization",
+      "name_ar": "التخصصات الفنية",
+      "name_en": "Technical Specializations",
+      "description": "Automation, electrical, mechanical…"
+    },
+    {
+      "id": 6,
+      "key": "requirement",
+      "name_ar": "احتياجات المصانع",
+      "name_en": "Industrial Requirements",
+      "description": "Factory needs taxonomy"
+    }
+  ]
+}

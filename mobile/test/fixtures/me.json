@@ -1,0 +1,71 @@
+{
+  "data": {
+    "id": 1,
+    "email": "admin@industrix.local",
+    "phone": "01100000000",
+    "full_name": "Platform Admin",
+    "status": "active",
+    "locale": "ar",
+    "theme": "system",
+    "roles": [
+      "super_admin"
+    ],
+    "permissions": [
+      "services.provide",
+      "hub.operate",
+      "finance.view",
+      "finance.settle",
+      "finance.refund",
+      "users.manage",
+      "companies.verify",
+      "taxonomy.manage",
+      "products.manage",
+      "offers.manage",
+      "services.manage",
+      "reports.view",
+      "audit.view",
+      "settings.manage",
+      "products.review"
+    ],
+    "companies": [],
+    "account_state": "profile_incomplete",
+    "onboarding": {
+      "state": "verified",
+      "accountType": "buyer",
+      "profileComplete": true,
+      "company": null,
+      "documents": [],
+      "missing": [
+        "company"
+      ],
+      "requirements": {
+        "browse": [],
+        "search": [],
+        "save_product": [],
+        "create_rfq": [
+          "company",
+          "primary_address"
+        ],
+        "submit_quote": [
+          "company",
+          "supplier_documents"
+        ],
+        "publish_product": [
+          "company",
+          "supplier_documents"
+        ],
+        "purchase_order": [
+          "company",
+          "invoice_data"
+        ],
+        "full_verification": [
+          "company",
+          "commercial_register",
+          "tax_card",
+          "supplier_documents"
+        ]
+      },
+      "verifiedBadge": false
+    }
+  }
+}
