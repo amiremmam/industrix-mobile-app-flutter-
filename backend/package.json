@@ -5,10 +5,11 @@
   "description": "INDUSTRIX unified backend API (Node + Express, SQLite dev / PostgreSQL-ready)",
   "main": "src/server.js",
   "scripts": {
+    "_concurrency_note": "node --test runs test FILES in parallel processes. Each file gets a private database, but they share the machine: listeners, ports, file handles and a fixed 5s default hook timeout. On a loaded CI runner that produced non-deterministic failures (e2e.live.test.js failing as a whole, then phase0.test.js with 'fetch failed', on identical code). Serialising costs nothing measurable here (104s either way, because the slowest file dominates) and removes the interference.",
     "start": "node src/server.js",
     "migrate": "node db/migrate.js",
     "seed": "node db/seed.js",
-    "test": "node --test test/api.test.js test/contrast.test.js test/config.test.js test/phase9.test.js test/e2e.live.test.js test/postgres.parity.test.js test/auth.firebase.test.js test/logging.test.js test/files.test.js test/isolation.test.js test/limits.test.js test/migrations.rollback.test.js test/webauth.test.js test/master-product.test.js test/matching.test.js test/offers-pricing.test.js test/deadlines.test.js test/multivendor-payments.test.js test/admin-ops.test.js test/definition-of-done.test.js test/disclosure.test.js test/ratings.test.js test/phase0.test.js test/service-orders.test.js test/csp.test.js test/hardening.test.js",
+    "test": "node --test --test-concurrency=1 test/api.test.js test/contrast.test.js test/config.test.js test/phase9.test.js test/e2e.live.test.js test/postgres.parity.test.js test/auth.firebase.test.js test/logging.test.js test/files.test.js test/isolation.test.js test/limits.test.js test/migrations.rollback.test.js test/webauth.test.js test/master-product.test.js test/matching.test.js test/offers-pricing.test.js test/deadlines.test.js test/multivendor-payments.test.js test/admin-ops.test.js test/definition-of-done.test.js test/disclosure.test.js test/ratings.test.js test/phase0.test.js test/service-orders.test.js test/csp.test.js test/hardening.test.js",
     "test:e2e": "node --test test/e2e.live.test.js",
     "test:pg": "node --test --test-concurrency=1 test/postgres.parity.test.js test/isolation.test.js test/limits.test.js test/migrations.rollback.test.js test/webauth.test.js test/offers-pricing.test.js test/deadlines.test.js test/multivendor-payments.test.js test/admin-ops.test.js test/definition-of-done.test.js test/disclosure.test.js test/ratings.test.js test/phase0.test.js test/service-orders.test.js",
     "db:up": "node db/migrate.js && node db/seed.js",
