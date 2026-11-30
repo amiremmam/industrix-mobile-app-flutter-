@@ -2,8 +2,8 @@
 
 **Last updated:** 2026-11-27 (marketplace specification, Phases 1–9 + 11 + 12)
 **Branch of record:** `arena/0ea29feb-industrix-mobile-app-flutter`
-**Commit of record:** `9c2d5cf` on the branch, `662d440` on `main`
-**CI evidence of record:** run **`46411831999`** at `9c2d5cf` — **all four jobs
+**Commit of record:** `123e25e` on the branch, `662d440` on `main`
+**CI evidence of record:** run **`46424321030`** at `123e25e` — **all four jobs
 green** (Backend SQLite + PostgreSQL parity · Backend on a real PostgreSQL 16
 service · Docker build/boot/fail-closed · Flutter analyze + tests + APK).
 **Local test evidence:** `npm test` **245/245**, `npm run test:pg` **127/127**,
@@ -22,6 +22,7 @@ Every marketplace commit has its own green run:
 | `7fb920d` | `46406899161` | 4/4 |
 | `7fb920d` | *none — fixed in `aef8798`* | red: `limits.test.js` failed on a docs-only commit; see below |
 | `9c2d5cf` | `46411831999` | 4/4 |
+| `123e25e` | `46424321030` | 4/4 (rollback test genuinely executed — full history) |
 
 > **Correction of an earlier entry in this file.** It said CI had not run on the
 > marketplace work. That was wrong: the workflows fire on every push and the runs
@@ -45,6 +46,7 @@ Marketplace implementation, phase by phase:
 | `6b04352` | 11 — flags, operation limits, notification ops | 224/224 · 106/106 |
 | `3258fc6` | 12 — Definition of Done + two money fixes | 226/226 · 108/108 |
 | `7fb920d` | anti-harvesting: budgets, keyset paging, anonymised projections | 245/245 · 127/127 |
+| `123e25e` | Phase 10: ratings backed by a completed transaction, disputes | 260/260 · 142/142 |
 
 Full verdict per area: **`docs/final-acceptance-report.md`**.
 Requirement → test mapping: **`docs/phase-12-test-matrix.md`**.
@@ -82,6 +84,19 @@ defects, both mine to fix:
    reproduce locally in any configuration. The honest test is the next run: it was
    green at `9c2d5cf` (4/4), and the step now prints the whole TAP failure block
    instead of only the test's name, so a recurrence is diagnosable from the check run.
+
+**Phase 10 (ratings and disputes) — the defect and what enforces the rule.** `reviews`
+had no order link, so a rating could not be tied to a completed transaction; it is now
+`order_ratings`, keyed to a `completed_orders` certificate by foreign key. `reviews`
+itself is **not dropped** — the rollback guard in `test/migrations.rollback.test.js`
+forbids DROP TABLE in a migration, correctly, so 013 is expand-only and the dead table
+is marked retired and asserted inert. Two earlier designs were discarded after being
+run rather than reasoned about: a trigger (SQLite-only — `BEGIN … END` is not valid
+PostgreSQL) and a composite key over the *current* status, which **accepted a rating
+on a confirmed order** because 'confirmed' matched 'confirmed'. Details in
+`backend/db/migrations/013_ratings_disputes.sql`. Chat/messaging is **not** implemented
+(the `conversations`/`messages` tables remain unreferenced); disputes are, with an
+evidence list and an append-only event trail.
 
 **Anti-harvesting (requested after the marketplace work).** The public catalogue is
 budgeted per viewer per hour, charged in rows, with the counters in the database so
