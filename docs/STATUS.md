@@ -2,8 +2,8 @@
 
 **Last updated:** 2026-11-27 (Phase 1 — service orders with independent providers)
 **Branch of record:** `arena/0ea29feb-industrix-mobile-app-flutter`
-**Commit of record:** `7d51046` on the branch, `662d440` on `main`
-**CI evidence of record:** run **`46505999757`** at `7d51046` — **all four jobs
+**Commit of record:** `54ce349` on the branch, `662d440` on `main`
+**CI evidence of record:** run **`46507425077`** at `54ce349` — **all four jobs
 green** (Backend SQLite + PostgreSQL parity · Backend on a real PostgreSQL 16
 service · Docker build/boot/fail-closed · Flutter analyze + tests + APK).
 **Local test evidence:** `npm test` **283/283**, `npm run test:pg` **165/165**,
@@ -30,6 +30,7 @@ Every marketplace commit has its own green run:
 | `b3c1025` | `46504240506` | red — but this run is the one that made the backend failure legible |
 | `ffade52` | `46504970359` | red: the same failure, in a *different* file — evidence of interference, not logic |
 | `7d51046` | `46505999757` | 4/4 — backend serialised; all four green |
+| `54ce349` | `46507425077` | 4/4 — the docs commit, re-verified rather than assumed green |
 
 > **Correction of an earlier entry in this file.** It said CI had not run on the
 > marketplace work. That was wrong: the workflows fire on every push and the runs
