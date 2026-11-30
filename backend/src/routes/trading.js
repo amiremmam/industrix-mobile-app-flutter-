@@ -5,6 +5,7 @@ const { z, validate, pagination, paged } = require('../validation');
 const { get, run, query, transaction } = require('../db');
 const { authRequired, requirePermission } = require('../auth');
 const { notFound, badRequest, forbidden, conflict } = require('../errors');
+const ratingsMod = require('../ratings');
 const { audit, notify } = require('../audit');
 
 const router = express.Router();
@@ -714,6 +715,19 @@ router.patch('/orders/:id/status', authRequired, (req, res, next) => {
     run('UPDATE orders SET status = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?', [status, req.params.id]);
     run('INSERT INTO order_status_history (order_id, from_status, to_status, changed_by, note) VALUES (?,?,?,?,?)',
       [req.params.id, before.status, status, req.user.id, note || null]);
+    // 'completed' is the only state a rating may rest on, so it is also the only
+    // moment the completion certificate may be written. Writing it here — at the one
+    // transition that reaches 'completed', in the same request as the UPDATE — means
+    // no other path (present or future) can produce a completed order without one,
+    // and no incomplete order can acquire one.
+    if (status === 'completed' && before.status !== 'completed') {
+      ratingsMod.certifyCompleted({
+        id: Number(req.params.id),
+        status,
+        buyer_company_id: before.buyer_company_id,
+        supplier_company_id: before.supplier_company_id,
+      });
+    }
     audit(req.user.id, 'order.status', 'order', req.params.id, before, { status }, req.ip);
     res.json({ data: get('SELECT * FROM orders WHERE id = ?', [req.params.id]) });
   } catch (e) { next(e); }

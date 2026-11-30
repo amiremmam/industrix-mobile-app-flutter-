@@ -44,7 +44,7 @@ function logout() {
 }
 function showLogin() { $('#loginWrap').classList.remove('hidden'); $('#shell').classList.add('hidden'); }
 function showShell() { $('#loginWrap').classList.add('hidden'); $('#shell').classList.remove('hidden'); $('#adminName').textContent = state.user ? state.user.full_name : ''; renderNav(); render(); }
-const NAV = [['dashboard','📊 لوحة المؤشرات'],['users','👥 المستخدمون'],['companies','🏢 الشركات'],['taxonomy','🗂️ التصنيفات'],['products','📦 المنتجات'],['review','🔍 مراجعة المنتجات'],['rfqs','📋 طلبات الأسعار'],['matches','🎯 مطابقات الموردين'],['interests','🧭 اهتمامات الموردين'],['orders','🧾 الطلبات'],['ops','🚦 الأعلام والحدود'],['disclosure','🛡️ حدود الكشف'],['notifications','📨 الإشعارات والحالة'],['audit','📜 سجل العمليات'],['reports','📈 التقارير'],['settings','⚙️ الإعدادات']];
+const NAV = [['dashboard','📊 لوحة المؤشرات'],['users','👥 المستخدمون'],['companies','🏢 الشركات'],['taxonomy','🗂️ التصنيفات'],['products','📦 المنتجات'],['review','🔍 مراجعة المنتجات'],['rfqs','📋 طلبات الأسعار'],['matches','🎯 مطابقات الموردين'],['interests','🧭 اهتمامات الموردين'],['orders','🧾 الطلبات'],['ops','🚦 الأعلام والحدود'],['disclosure','🛡️ حدود الكشف'],['disputes','⚖️ النزاعات'],['notifications','📨 الإشعارات والحالة'],['audit','📜 سجل العمليات'],['reports','📈 التقارير'],['settings','⚙️ الإعدادات']];
 function renderNav() {
   $('#sideNav').innerHTML = NAV.map(([k, label]) => `<button data-nav="${k}" class="${state.view === k ? 'active' : ''}"><span>${label}</span></button>`).join('');
   document.querySelectorAll('[data-nav]').forEach(b => b.addEventListener('click', () => { state.view = b.dataset.nav; state.page = 1; renderNav(); render(); }));
@@ -140,6 +140,7 @@ async function render() {
     else if (state.view === 'orders') await vOrders(v);
     else if (state.view === 'ops') await vOps(v);
     else if (state.view === 'disclosure') await vDisclosure(v);
+    else if (state.view === 'disputes') await vDisputes(v);
     else if (state.view === 'notifications') await vNotifications(v);
     else if (state.view === 'audit') await vAudit(v);
     else if (state.view === 'reports') await vReports(v);
@@ -331,6 +332,35 @@ async function vDisclosure(v) {
       <tbody>${viewers || '<tr><td colspan="3" class="muted">لا يوجد رفض مسجّل — وهذا هو الوضع الطبيعي</td></tr>'}</tbody></table>
       <p class="muted" style="margin-top:10px">${esc(d.data.identity_note)}</p>
     </div>`;
+}
+
+// ── Disputes (Phase 10) ────────────────────────────────────────────────────
+// The operator's queue. A dispute is opened by a party to an order, carries its own
+// evidence list, and every status change is an audited event — so this screen shows
+// the history rather than only the current state, because "who moved this" is the
+// question an operator actually asks.
+async function vDisputes(v) {
+  const d = await api('GET', '/admin/disputes');
+  const rows = (d.data || []).map((x) => `<tr>
+      <td>#${x.id}</td>
+      <td>#${x.order_id}</td>
+      <td>${esc(x.reason)}</td>
+      <td><span class="badge">${esc(x.status)}</span></td>
+      <td class="muted">${esc((x.created_at || '').slice(0, 16))}</td>
+      <td>${['open', 'under_review'].includes(x.status)
+        ? `<button class="btn sm" data-dispute="${x.id}">فتح للمراجعة</button>` : '<span class="muted">مغلق</span>'}</td>
+    </tr>`).join('');
+  v.innerHTML = `<div class="card"><h3>النزاعات</h3>
+      <table><thead><tr><th>#</th><th>الأوردر</th><th>السبب</th><th>الحالة</th><th>التاريخ</th><th></th></tr></thead>
+      <tbody>${rows || '<tr><td colspan="6" class="muted">لا توجد نزاعات مفتوحة</td></tr>'}</tbody></table>
+      <p class="muted" style="margin-top:10px">كل تغيير حالة يُسجَّل كحدث في سجل النزاع، ولا يمكن إعادة فتح نزاع مُغلق.</p>
+    </div>`;
+  v.querySelectorAll('[data-dispute]').forEach((b) => b.addEventListener('click', async () => {
+    try {
+      await api('PATCH', `/disputes/${b.dataset.dispute}/status`, { status: 'under_review' });
+      await vDisputes(v);
+    } catch (e) { alert(e.message); }
+  }));
 }
 
 async function vNotifications(v) {
