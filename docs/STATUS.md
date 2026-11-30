@@ -1,12 +1,38 @@
 # INDUSTRIX — single status document
 
-**Last updated:** 2026-11-28 (eighth pass: history rewritten and purged, CI re-proven green on the new history)
+**Last updated:** 2026-11-27 (marketplace specification, Phases 1–9 + 11 + 12)
 **Branch of record:** `arena/0ea29feb-industrix-mobile-app-flutter`
-**Commit of record:** `0b6fdde` on the branch, `662d440` on `main`
-**CI evidence of record:** run **`46199297951`** at `0b6fdde` — **all four jobs green**
-(Docker build/boot/fail-closed, Flutter analyze+tests+APK, SQLite/PostgreSQL parity,
-real PostgreSQL 16 with rollback + restore drill). Tests 139/139 SQLite, 52/52 PG,
-zero skips.
+**Commit of record:** `3258fc6` on the branch, `662d440` on `main`
+**Local test evidence of record:** `npm test` **226/226**, `npm run test:pg`
+**108/108**, `npm audit --audit-level=high` **0 vulnerabilities**, zero skips.
+
+> **CI has NOT run on the marketplace work.** The last green CI run is
+> **`46199297951`** at `0b6fdde` (139/52, all four jobs green). The commits
+> `af86648`, `8575ad4`, `ded617e`, `5d56618`, `6b04352`, `3258fc6` are proven
+> locally only. Do not read the numbers above as CI evidence.
+
+Marketplace implementation, phase by phase:
+
+| Commit | Phases | Local evidence |
+|---|---|---|
+| `af86648` | 1 — Master Product | — |
+| `8575ad4` | 2–3 — interest profile, matching engine | 170/170 · 52/52 |
+| `ded617e` | 4, 6, 7 + 5 (deadline sweeps) | 195/195 · 77/77 |
+| `5d56618` | 8–9 — multi-vendor cart, payments model | 209/209 · 91/91 |
+| `6b04352` | 11 — flags, operation limits, notification ops | 224/224 · 106/106 |
+| `3258fc6` | 12 — Definition of Done + two money fixes | 226/226 · 108/108 |
+
+Full verdict per area: **`docs/final-acceptance-report.md`**.
+Requirement → test mapping: **`docs/phase-12-test-matrix.md`**.
+
+Honest gaps, stated up front: no browser-driven E2E suite; Phase 10
+(ratings/chat/disputes) not implemented; Push and Email have no provider (outbox
+rows are `pending_provider`); payments record intent only and never reach
+`successful`; the Flutter app was not extended for the new features.
+
+The security findings table below is from the earlier pre-launch review and still
+applies: **F-4 remains open and unfixable from this session**; F-5, F-8, F-9, F-10
+remain open and documented.
 
 **Pre-launch security review — findings fixed on 2026-11-28 (8th pass).**
 
