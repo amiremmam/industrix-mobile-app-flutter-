@@ -2,8 +2,8 @@
 
 **Last updated:** 2026-11-27 (marketplace specification, Phases 1–9 + 11 + 12)
 **Branch of record:** `arena/0ea29feb-industrix-mobile-app-flutter`
-**Commit of record:** `123e25e` on the branch, `662d440` on `main`
-**CI evidence of record:** run **`46424321030`** at `123e25e` — **all four jobs
+**Commit of record:** `f997d94` on the branch, `662d440` on `main`
+**CI evidence of record:** run **`46455524126`** at `f997d94` — **all four jobs
 green** (Backend SQLite + PostgreSQL parity · Backend on a real PostgreSQL 16
 service · Docker build/boot/fail-closed · Flutter analyze + tests + APK).
 **Local test evidence:** `npm test` **273/273**, `npm run test:pg` **155/155**,
@@ -23,6 +23,8 @@ Every marketplace commit has its own green run:
 | `7fb920d` | *none — fixed in `aef8798`* | red: `limits.test.js` failed on a docs-only commit; see below |
 | `9c2d5cf` | `46411831999` | 4/4 |
 | `123e25e` | `46424321030` | 4/4 (rollback test genuinely executed — full history) |
+| `4da5a30` | `46454782946` | red: Flutter analyze, unused helper in my new contract test |
+| `f997d94` | `46455524126` | 4/4 — Flutter job green including the new contract tests |
 
 > **Correction of an earlier entry in this file.** It said CI had not run on the
 > marketplace work. That was wrong: the workflows fire on every push and the runs
@@ -84,6 +86,16 @@ defects, both mine to fix:
    reproduce locally in any configuration. The honest test is the next run: it was
    green at `9c2d5cf` (4/4), and the step now prints the whole TAP failure block
    instead of only the test's name, so a recurrence is diagnosable from the check run.
+
+**Phase 0 (gates) — done, and what it already caught.** The contract harness enumerates
+the live Express routers (`src/meta.js`), generates `mobile/lib/core/api/generated_paths.dart`,
+and captures real backend payloads into `mobile/test/fixtures/`; three tests fail if any
+of them drifts. Six roadmap flags default to **off**, five permissions exist as expand-only
+rows (migration 014), and a migration from 014 onward must be named by a file in
+`docs/phases/` or the suite fails. Building it found five defects, four of them mine —
+including a `package.json` that never ran the new test file (the totals stayed at 260,
+which is what exposed it) and a CI Flutter failure from an unused helper. All recorded in
+`docs/phases/00-scope.md`.
 
 **Phase 10 (ratings and disputes) — the defect and what enforces the rule.** `reviews`
 had no order link, so a rating could not be tied to a completed transaction; it is now
