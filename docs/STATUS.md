@@ -1,12 +1,12 @@
 # INDUSTRIX — single status document
 
-**Last updated:** 2026-11-27 (marketplace specification, Phases 1–9 + 11 + 12)
+**Last updated:** 2026-11-27 (Phase 1 — service orders with independent providers)
 **Branch of record:** `arena/0ea29feb-industrix-mobile-app-flutter`
-**Commit of record:** `f997d94` on the branch, `662d440` on `main`
-**CI evidence of record:** run **`46455524126`** at `f997d94` — **all four jobs
+**Commit of record:** `7d51046` on the branch, `662d440` on `main`
+**CI evidence of record:** run **`46505999757`** at `7d51046` — **all four jobs
 green** (Backend SQLite + PostgreSQL parity · Backend on a real PostgreSQL 16
 service · Docker build/boot/fail-closed · Flutter analyze + tests + APK).
-**Local test evidence:** `npm test` **273/273**, `npm run test:pg` **155/155**,
+**Local test evidence:** `npm test` **283/283**, `npm run test:pg` **165/165**,
 `npm audit --audit-level=high` **0 vulnerabilities**, zero skips.
 
 Every marketplace commit has its own green run:
@@ -25,6 +25,11 @@ Every marketplace commit has its own green run:
 | `123e25e` | `46424321030` | 4/4 (rollback test genuinely executed — full history) |
 | `4da5a30` | `46454782946` | red: Flutter analyze, unused helper in my new contract test |
 | `f997d94` | `46455524126` | 4/4 — Flutter job green including the new contract tests |
+| `d6b3050` | `46498826289` | red: Flutter analyze (a nullable set literal in my new sheet) **and** backend red — see the intermittent-failure note below |
+| `fd5a8ca` | `46502913088` | Flutter 4/4 green; backend red *reproducibly*, which is how the real cause was found |
+| `b3c1025` | `46504240506` | red — but this run is the one that made the backend failure legible |
+| `ffade52` | `46504970359` | red: the same failure, in a *different* file — evidence of interference, not logic |
+| `7d51046` | `46505999757` | 4/4 — backend serialised; all four green |
 
 > **Correction of an earlier entry in this file.** It said CI had not run on the
 > marketplace work. That was wrong: the workflows fire on every push and the runs
@@ -408,6 +413,53 @@ vulnerabilities".
   found during the first real deploy.
 - Branch protection / required reviewers on the `production` environment cannot be
   verified from this sandbox; the owner must confirm them in the GitHub UI.
+
+## Phase 1 — service orders with independent providers
+
+The defect closed: `include_installation` was priced into `services_total` and
+therefore `grand_total`, and **nothing was written**. A buyer paid for an
+installation that had no record, no owner and no state. It was the one place in this
+codebase where revenue is collected against nothing.
+
+Implementation: `015_service_orders.sql` (capability profiles, requests, offers,
+assignments, two order tables, an event trail), `src/services.js` (eligibility and the
+two state machines), `src/routes/services.js`, a checkout hook that writes the missing
+record inside the sale's transaction, and a cancel cascade so cancelling a sale stops
+the work it funded.
+
+**The compliance baseline was written first**: a cart *without* installation must
+total byte-identically (1000 net + 300 services = 1300). Four mutations were then
+applied to confirm the tests actually bite — removing the checkout hook, removing the
+eligibility check, allowing state skips, and inventing a warranty default. The
+eligibility mutation initially **survived**, which exposed a genuine gap: awarding work
+to an ineligible provider was untested. The gap was closed; the mutation was not
+explained away. A fifth (accidental) mutation broke syntax and failed all 8 tests,
+which is a weaker signal than a targeted one and is recorded as a defective experiment,
+not a success.
+
+OD-09 is honoured rather than filled in: `tech_receipt -> warranty` is refused with
+`warranty_not_configured` until an operator sets `service_warranty_days`. The seed
+leaves the key absent on purpose; a seeded default would be this project inventing a
+guarantee period.
+
+### What this phase fixed in the test system itself
+
+Three defects in my own harness, each found by a failure it caused:
+
+1. **A backend test failure was invisible from outside the runner.** The job ran
+   `npm test` bare, so the check-run said only "exit code 1" and the full log lives on
+   blob storage that is not reachable from every environment. `b3c1025` added an
+   annotator; `ffade52` fixed the annotator itself, whose first version printed
+   `not ok N - name` without the reason — useless for a failing `before()` hook.
+2. **The suite was non-deterministically red.** On identical code CI failed all of
+   `e2e.live.test.js` (a `before()` hook timing out after 25s), then later failed
+   `phase0.test.js` with `fetch failed`. Files run in parallel processes and share the
+   machine, not just the database. Serialising (`7d51046`) took the run from
+   intermittent to green; measured cost in wall time: none (104s either way).
+3. **One unexplained local failure.** A single SQLite run early in the phase reported
+   1 failure in a log that was overwritten; it did not reproduce in 13 subsequent runs
+   (8 of them a dedicated repeat loop) and CI has been green since the serialisation.
+   Recorded as unexplained rather than claimed as fixed.
 
 ## Owner actions required before any "ready" claim
 
