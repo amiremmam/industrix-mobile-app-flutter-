@@ -9,6 +9,9 @@ const { audit, notify } = require('../audit');
 
 const router = express.Router();
 const { requireFeature } = require('../accounts');
+const matching = require('../matching');
+const pricing = require('../pricing');
+const notifications = require('../notifications');
 const RFQ_STATUSES = ['draft', 'open', 'quoted', 'awarded', 'closed', 'cancelled'];
 const ORDER_STATUSES = ['confirmed', 'preparing', 'shipped', 'delivered', 'completed', 'cancelled'];
 
@@ -264,26 +267,63 @@ const rfqSchema = z.object({
     description: z.string().min(1), qty: z.number().positive().default(1), unit_id: z.number().int().nullable().optional(), specs: z.string().optional(),
   })).min(1),
   recipient_company_ids: z.array(z.number().int()).optional(),
+  // Phase 4. 'manual' preserves the existing behaviour exactly: the caller
+  // supplies recipients and the matcher is never invoked.
+  matching_mode: z.enum(['manual', 'matched', 'manual_and_matched']).default('manual'),
+  required_services: z.array(z.enum(['shipping', 'installation', 'maintenance', 'consulting'])).optional(),
+  quote_deadline: z.string().optional(),
 });
 router.post('/rfqs', authRequired, requireFeature('create_rfq'), validate(rfqSchema), (req, res, next) => {
   try {
     const d = req.validated;
     assertCompanyAccess(req, d.buyer_company_id);
     const id = transaction(() => {
-      const { id: rid } = run(`INSERT INTO rfqs (buyer_company_id, created_by, type, title, is_blind, delivery_governorate_id, delivery_city_id, delivery_address, needed_by, status)
-        VALUES (?,?,?,?,?,?,?,?,?,?)`,
-        [d.buyer_company_id, req.user.id, d.type, d.title, d.is_blind ? 1 : 0, d.delivery_governorate_id || null, d.delivery_city_id || null, d.delivery_address || null, d.needed_by || null, 'open']);
+      const { id: rid } = run(`INSERT INTO rfqs (buyer_company_id, created_by, type, title, is_blind, delivery_governorate_id, delivery_city_id, delivery_address, needed_by, status, matching_mode, quote_deadline, required_services)
+        VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+        [d.buyer_company_id, req.user.id, d.type, d.title, d.is_blind ? 1 : 0, d.delivery_governorate_id || null, d.delivery_city_id || null, d.delivery_address || null, d.needed_by || null, 'open',
+          d.matching_mode, d.quote_deadline || null, (d.required_services || []).join(',') || null]);
       for (const it of d.items) run('INSERT INTO rfq_items (rfq_id, product_id, service_id, description, qty, unit_id, specs) VALUES (?,?,?,?,?,?,?)',
         [rid, it.product_id || null, it.service_id || null, it.description, it.qty, it.unit_id || null, it.specs || null]);
       for (const cid of (d.recipient_company_ids || [])) run('INSERT INTO rfq_recipients (rfq_id, company_id) VALUES (?,?)', [rid, cid]);
       return rid;
     });
     audit(req.user.id, 'rfq.create', 'rfq', id, null, d, req.ip);
-    for (const cid of (d.recipient_company_ids || [])) {
-      const members = query('SELECT user_id FROM company_members WHERE company_id = ?', [cid]);
-      for (const m of members) notify(m.user_id, 'rfq', 'طلب عرض سعر جديد', 'New RFQ', d.title, d.title, 'rfq', id);
+
+    // ── Manual recipients (the pre-existing behaviour, unchanged) ────────────
+    if (d.matching_mode !== 'matched') {
+      for (const cid of (d.recipient_company_ids || [])) {
+        const members = query('SELECT user_id FROM company_members WHERE company_id = ?', [cid]);
+        for (const m of members) notify(m.user_id, 'rfq', 'طلب عرض سعر جديد', 'New RFQ', d.title, d.title, 'rfq', id);
+      }
     }
-    res.status(201).json({ data: get('SELECT * FROM rfqs WHERE id = ?', [id]) });
+
+    // ── Matched recipients (Phase 4) ─────────────────────────────────────────
+    // The matcher runs inside the same request, and the suppliers it selects are
+    // written to rfq_recipients so the EXISTING quote authorisation ("the quoting
+    // company must be addressed by this RFQ") keeps working unchanged. Without
+    // this, a matched supplier would be notified but refused at quote time.
+    let matchSummary = null;
+    if (d.matching_mode !== 'manual') {
+      const result = matching.matchRfq(id, { persist: true });
+      if (!result.error) {
+        let added = 0;
+        for (const m of result.matched) {
+          if (!get('SELECT 1 AS x FROM rfq_recipients WHERE rfq_id = ? AND company_id = ?', [id, m.company_id])) {
+            run('INSERT INTO rfq_recipients (rfq_id, company_id) VALUES (?,?)', [id, m.company_id]);
+            added += 1;
+          }
+        }
+        const notified = notifications.notifyMatchedSuppliers(get('SELECT * FROM rfqs WHERE id = ?', [id]), result.matched, req.user.id);
+        matchSummary = { matched: result.matched.length, added, notified, excluded: result.excluded.length };
+        audit(req.user.id, 'rfq.match', 'rfq', id, null, matchSummary, req.ip);
+      } else {
+        matchSummary = { error: result.error, matched: 0, added: 0, notified: 0 };
+      }
+    }
+
+    res.status(201).json({
+      data: { ...get('SELECT * FROM rfqs WHERE id = ?', [id]), matching: matchSummary },
+    });
   } catch (e) { next(e); }
 });
 router.get('/rfqs', authRequired, (req, res) => {
@@ -353,6 +393,21 @@ const quoteSchema = z.object({
   supplier_company_id: z.number().int(), validity_days: z.number().int().positive().optional(),
   lines: z.array(z.object({ rfq_item_id: z.number().int().nullable().optional(), description: z.string().min(1), qty: z.number().positive().default(1), unit_price: z.number().nonnegative(), currency: z.string().length(3).default('EGP') })).min(1),
   add_ons: z.array(z.object({ kind: z.string().min(1), amount: z.number().nonnegative().default(0), currency: z.string().length(3).default('EGP'), note: z.string().optional() })).optional(),
+  // Phase 6: structured commercial terms, kept as fields rather than free-form
+  // add-ons because the buyer compares them (a shipping price in a note is not
+  // comparable).
+  includes_shipping: z.boolean().default(false),
+  shipping_price: z.number().nonnegative().nullable().optional(),
+  lead_days: z.number().int().nonnegative().nullable().optional(),
+  warranty: z.string().max(500).optional(),
+  payment_terms: z.string().max(500).optional(),
+  notes: z.string().max(4000).optional(),
+  paid_delivery: z.boolean().default(false),
+  installation_available: z.boolean().default(false),
+  installation_scope: z.string().max(2000).optional(),
+  installation_days: z.number().int().nonnegative().nullable().optional(),
+  delivery_governorate_ids: z.array(z.number().int().positive()).max(50).optional(),
+  attachment_file_ids: z.array(z.number().int().positive()).max(10).optional(),
 });
 router.post('/rfqs/:id/quotes', authRequired, requireFeature('submit_quote'), validate(quoteSchema), (req, res, next) => {
   try {
@@ -367,6 +422,24 @@ router.post('/rfqs/:id/quotes', authRequired, requireFeature('submit_quote'), va
     if (!addressed && !req.roles.includes('super_admin')) throw notFound('RFQ');
     if (!['open', 'quoted'].includes(rfq.status)) throw conflict('RFQ is not open for quotes');
     const d = req.validated;
+    // Phase 6: "I include installation" or "shipping is included" is a commercial
+    // promise the buyer compares and plans around, so it must carry substance.
+    // A bare boolean would let a supplier claim an included service with no scope,
+    // no price and no delivery area — and the landed-cost comparison would then
+    // treat it as free.
+    if (d.installation_available && !String(d.installation_scope || '').trim()) {
+      throw badRequest('installation_scope is required when installation is offered');
+    }
+    if (d.includes_shipping) {
+      const hasPrice = d.shipping_price != null;
+      const hasArea = (d.delivery_governorate_ids || []).length > 0;
+      if (!hasPrice && !hasArea) {
+        throw badRequest('An offer that includes shipping needs a shipping price or the governorates it covers');
+      }
+    }
+    if (d.paid_delivery && !d.includes_shipping) {
+      throw badRequest('paid_delivery describes shipping, so includes_shipping must be true');
+    }
     // A quote line may only reference an item that belongs to THIS RFQ. Without
     // this check any integer was accepted, so a line could be linked to another
     // request's item (or to nothing meaningful) and corrupt the comparison.
@@ -375,20 +448,63 @@ router.post('/rfqs/:id/quotes', authRequired, requireFeature('submit_quote'), va
       const belongs = get('SELECT id FROM rfq_items WHERE id = ? AND rfq_id = ?', [line.rfq_item_id, rfq.id]);
       if (!belongs) throw badRequest(`rfq_item_id ${line.rfq_item_id} does not belong to this RFQ`);
     }
-    const id = transaction(() => {
-      const { id: qid } = run('INSERT INTO quotes (rfq_id, supplier_company_id, created_by, validity_days, status) VALUES (?,?,?,?,?)',
-        [rfq.id, d.supplier_company_id, req.user.id, d.validity_days || null, 'submitted']);
+    // Snapshot the ladder BEFORE this quote exists: "is this the new lowest" is a
+    // question about the state that preceded it, so it must be answered first.
+    const previous = pricing.computeRfqIntelligence(rfq.id, quoteTotals, { persist: false });
+
+    let id;
+    let totals;
+    transaction(() => {
+      const { id: qid } = run(`INSERT INTO quotes (rfq_id, supplier_company_id, created_by, validity_days, status,
+          includes_shipping, shipping_price, lead_days, warranty, payment_terms, notes, paid_delivery,
+          installation_available, installation_scope, installation_days)
+        VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+        [rfq.id, d.supplier_company_id, req.user.id, d.validity_days || null, 'submitted',
+          d.includes_shipping ? 1 : 0, d.shipping_price ?? null, d.lead_days ?? null,
+          d.warranty || null, d.payment_terms || null, d.notes || null, d.paid_delivery ? 1 : 0,
+          d.installation_available ? 1 : 0, d.installation_scope || null, d.installation_days ?? null]);
       for (const l of d.lines) run('INSERT INTO quote_lines (quote_id, rfq_item_id, description, qty, unit_price, currency) VALUES (?,?,?,?,?,?)',
         [qid, l.rfq_item_id || null, l.description, l.qty, l.unit_price, l.currency]);
       for (const a of (d.add_ons || [])) run('INSERT INTO quote_add_ons (quote_id, kind, amount, currency, note) VALUES (?,?,?,?,?)',
         [qid, a.kind, a.amount, a.currency, a.note || null]);
-      return qid;
+      // Delivery areas: validate each governorate exists before writing, so a bad
+      // id cannot leave a partially covered offer behind.
+      for (const gid of (d.delivery_governorate_ids || [])) {
+        if (!get('SELECT id FROM governorates WHERE id = ?', [gid])) throw badRequest(`Unknown governorate: ${gid}`);
+        run('INSERT INTO quote_delivery_areas (quote_id, governorate_id, shipping_price) VALUES (?,?,?)',
+          [qid, gid, d.shipping_price ?? null]);
+      }
+      // Attachments must be files the caller may already read; otherwise a
+      // supplier could attach (and thus expose) another company's document.
+      for (const fid of (d.attachment_file_ids || [])) {
+        const file = get('SELECT * FROM files WHERE id = ?', [fid]);
+        if (!file) throw badRequest(`Unknown file: ${fid}`);
+        if (Number(file.owner_user_id) !== Number(req.user.id)) throw forbidden('You may only attach your own files');
+        run('INSERT INTO file_links (file_id, entity_kind, entity_id) VALUES (?,?,?)', [fid, 'quote', qid]);
+      }
+      id = qid;
+      totals = quoteTotals(qid);
     });
+
+    // Phase 7: recompute the ladder with the new quote included, and record it.
+    const after = pricing.computeRfqIntelligence(rfq.id, quoteTotals, { persist: true });
+    const landed = after.ladder.find((r) => Number(r.quote_id) === Number(id));
+    const lowestCheck = pricing.isNewLowest(landed ? landed.landed_total : 0, previous.ladder);
     run('UPDATE rfqs SET status = \'quoted\', updated_at = CURRENT_TIMESTAMP WHERE id = ? AND status = \'open\'', [rfq.id]);
-    audit(req.user.id, 'quote.create', 'quote', id, null, d, req.ip);
-    const buyers = query('SELECT user_id FROM company_members WHERE company_id = ?', [rfq.buyer_company_id]);
-    for (const b of buyers) notify(b.user_id, 'quote', 'عرض سعر جديد', 'New quote', rfq.title, rfq.title, 'rfq', rfq.id);
-    res.status(201).json({ data: get('SELECT * FROM quotes WHERE id = ?', [id]) });
+    audit(req.user.id, 'quote.create', 'quote', id, null,
+      { supplier_company_id: d.supplier_company_id, lines: d.lines.length, landed_total: landed && landed.landed_total }, req.ip);
+    notifications.notifyQuoteReceived(rfq, { id }, {
+      isLowest: lowestCheck.isLowest,
+      totals: { grand: totals.grand, delta: lowestCheck.delta ?? null },
+    });
+    res.status(201).json({
+      data: {
+        ...get('SELECT * FROM quotes WHERE id = ?', [id]),
+        landed_total: landed ? landed.landed_total : null,
+        is_lowest: landed ? landed.is_lowest : false,
+        is_best_value: landed ? landed.is_best_value : false,
+      },
+    });
   } catch (e) { next(e); }
 });
 function quoteTotals(quoteId) {
@@ -408,15 +524,66 @@ router.get('/rfqs/:id/compare', authRequired, (req, res, next) => {
     if (!rfq) throw notFound('RFQ');
     assertRfqVisible(req, rfq);
     const visible = visibleQuotesFor(req, rfq);
+    const buyerOnly = isParticipant(req, rfq.buyer_company_id);
+
+    // Phase 7: landed cost, best value, delta and percentage come from the
+    // server's own computation over the quote's parts — never from the client
+    // and never from a stored number a caller could influence.
+    const intelligence = pricing.computeRfqIntelligence(rfq.id, quoteTotals, { persist: true });
+    const byId = new Map(intelligence.ladder.map((r) => [Number(r.quote_id), r]));
+
     const compared = visible.quotes.map((row) => {
-      const q = get('SELECT q.*, c.name_ar AS supplier_ar FROM quotes q JOIN companies c ON c.id=q.supplier_company_id WHERE q.id=?', [row.id]);
-      return { ...q,
+      const q = get('SELECT q.*, c.name_ar AS supplier_ar, c.verification_status FROM quotes q JOIN companies c ON c.id=q.supplier_company_id WHERE q.id=?', [row.id]);
+      const intel = byId.get(Number(row.id)) || null;
+      return {
+        ...q,
+        // Blind RFQs hide who quoted, and that masking must survive the upgrade.
         supplier_company_id: visible.showSupplierNames ? q.supplier_company_id : null,
         created_by: visible.showSupplierNames ? q.created_by : null,
         supplier_ar: visible.showSupplierNames ? q.supplier_ar : null,
-        totals: quoteTotals(q.id) };
+        verification_status: visible.showSupplierNames ? q.verification_status : null,
+        totals: quoteTotals(q.id),
+        intelligence: intel ? {
+          landed_total: intel.landed_total,
+          is_lowest: intel.is_lowest,
+          is_best_value: intel.is_best_value,
+          value_score: intel.value_score,
+          delta_from_lowest: intel.delta_from_lowest,
+          percent_from_lowest: intel.percent_from_lowest,
+          ladder_position: intel.ladder_position,
+        } : null,
+      };
     });
-    res.json({ data: { rfq, quotes: compared } });
+
+    // Sorted by landed cost so the buyer reads the cheapest first. A price-only
+    // ranking would hide the trade-off, so best value is flagged separately.
+    compared.sort((a, b) => {
+      const av = a.intelligence ? a.intelligence.landed_total : Infinity;
+      const bv = b.intelligence ? b.intelligence.landed_total : Infinity;
+      return av - bv;
+    });
+
+    res.json({
+      data: {
+        rfq: { ...rfq, matching_mode: rfq.matching_mode, quote_deadline: rfq.quote_deadline },
+        quotes: compared,
+        summary: buyerOnly ? {
+          count: compared.length,
+          lowest_landed: intelligence.ladder.length ? intelligence.ladder[0].landed_total : null,
+          best_value_quote_id: intelligence.best ? Number(intelligence.best.quote.id) : null,
+          // Shown in the UI so the buyer knows what "best value" means.
+          value_weights: pricing.VALUE,
+        } : {
+          // A supplier sees only its own offer: how many quotes exist and which
+          // one is cheapest are the buyer's information, and the cheapest landed
+          // total would disclose a competitor's price.
+          count: compared.length,
+          lowest_landed: compared.length ? compared[0].intelligence.landed_total : null,
+          best_value_quote_id: null,
+          value_weights: pricing.VALUE,
+        },
+      },
+    });
   } catch (e) { next(e); }
 });
 

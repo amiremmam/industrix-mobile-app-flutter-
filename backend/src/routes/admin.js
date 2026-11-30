@@ -5,6 +5,7 @@ const { get, run, query } = require('../db');
 const { authRequired, requirePermission } = require('../auth');
 const { notFound } = require('../errors');
 const { audit } = require('../audit');
+const deadlines = require('../deadlines');
 const { upload, storeFile, filePath, getFileOr404, signedUrlFor, readAuthorised, storageStatus } = require('../files');
 
 const router = express.Router();
@@ -137,6 +138,20 @@ router.get('/translations', (req, res) => {
   const out = {};
   for (const r of rows) { out[r.namespace] = out[r.namespace] || {}; out[r.namespace][r.key] = lang === 'en' ? r.en : r.ar; }
   res.json({ data: out });
+});
+
+// ── Scheduled work ─────────────────────────────────────────────────────────
+// Cloud Run has no long-lived scheduler: an instance that slept overnight must not
+// be expected to fire a timer. So the sweep is an endpoint a Cloud Scheduler job
+// calls (with a super_admin service account), and it is safe to call at any
+// frequency because deadline_alerts is unique per (rfq, user, kind).
+router.post('/admin/jobs/deadline-sweep', authRequired, requirePermission('settings.manage'), (req, res, next) => {
+  try {
+    const now = req.body && req.body.now ? Date.parse(req.body.now) : Date.now();
+    const result = deadlines.sweepDeadlines({ now: Number.isNaN(now) ? Date.now() : now });
+    audit(req.user.id, 'job.deadline_sweep', 'rfq', null, null, result, req.ip);
+    res.json({ data: { ...result, ranAt: new Date().toISOString() } });
+  } catch (e) { next(e); }
 });
 
 module.exports = router;
