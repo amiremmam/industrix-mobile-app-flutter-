@@ -1,12 +1,12 @@
 # INDUSTRIX — single status document
 
-**Last updated:** 2026-11-27 (Phase 1 — service orders with independent providers)
+**Last updated:** 2026-11-27 (Phase 2 — hub consolidation)
 **Branch of record:** `arena/0ea29feb-industrix-mobile-app-flutter`
-**Commit of record:** `54ce349` on the branch, `662d440` on `main`
-**CI evidence of record:** run **`46507425077`** at `54ce349` — **all four jobs
+**Commit of record:** `eb04a19` on the branch, `662d440` on `main`
+**CI evidence of record:** run **`46520234155`** at `eb04a19` — **all four jobs
 green** (Backend SQLite + PostgreSQL parity · Backend on a real PostgreSQL 16
 service · Docker build/boot/fail-closed · Flutter analyze + tests + APK).
-**Local test evidence:** `npm test` **283/283**, `npm run test:pg` **165/165**,
+**Local test evidence:** `npm test` **290/290**, `npm run test:pg` **172/172**,
 `npm audit --audit-level=high` **0 vulnerabilities**, zero skips.
 
 Every marketplace commit has its own green run:
@@ -31,6 +31,11 @@ Every marketplace commit has its own green run:
 | `ffade52` | `46504970359` | red: the same failure, in a *different* file — evidence of interference, not logic |
 | `7d51046` | `46505999757` | 4/4 — backend serialised; all four green |
 | `54ce349` | `46507425077` | 4/4 — the docs commit, re-verified rather than assumed green |
+| `ddc5302` | `46513316522` | red: Flutter (a sheet test asserting Arabic without pinning a locale) |
+| `2640183` | `46514254164` | red: same test; the annotation now carried the failing finder |
+| `f6777d6` | `46515204435` | red: two sheets' tests, and backend `ECONNRESET` — see below |
+| `283a6d6` | `46519245223` | backend 4/4 green; Flutter red at the **APK** step (Gradle download) |
+| `eb04a19` | `46520234155` | 4/4 — analyze, 45 tests and the APK all green |
 
 > **Correction of an earlier entry in this file.** It said CI had not run on the
 > marketplace work. That was wrong: the workflows fire on every push and the runs
@@ -414,6 +419,62 @@ vulnerabilities".
   found during the first real deploy.
 - Branch protection / required reviewers on the `production` environment cannot be
   verified from this sandbox; the owner must confirm them in the GitHub UI.
+
+## Phase 2 — hub consolidation
+
+The chain, not a stock table: receive → inspect → store → track → consolidate →
+dispatch → final proof. Tables in `016_hub_consolidation.sql`, rules in `src/hubs.js`,
+HTTP in `src/routes/hubs.js`, gated by the existing `hub.operate` permission and the
+existing `hub.consolidation` flag — no new permission, no new flag.
+
+**The invariant:** `lot.quantity_on_hand == SUM(hub_stock_movements.quantity_delta)`.
+The column is a cache; the append-only ledger is the truth; `reconcileLot()` recomputes
+it and the stock endpoint returns `ledger_consistent` per lot, so a drift is visible
+rather than silently wrong.
+
+`shipments` gained `parent_shipment_id`, `leg_number` and `hub_id` by `ADD COLUMN` only,
+so a hub movement is two legs of one shipment. The direct-shipment regression was
+written before any hub code and still passes.
+
+### Defects the acceptance tests found (fixed in the engine, not the test)
+
+1. **The outbound leg had no OTP**, so the final delivery could never be signed for.
+2. **Hub legs were invisible to the companies whose goods they carried.**
+   `assertShipmentParty` and the proof rule resolved parties from `order_id`, which is
+   NULL by design on a consolidated leg (one vehicle, several buyers). Buyers could
+   neither see the shipment nor confirm it. Both rules now resolve consignees from the
+   consolidation lines.
+3. **Dispatch was legal only from `ready`**, a state no endpoint could reach: a state
+   machine with no exit.
+4. **Dispatching stranded the reservation** — the first version failed every dispatch
+   with "on hand 3, reserved 3" because taking stock did not release what it consumed.
+
+### The intermittent backend failure, solved
+
+For two phases a backend run would fail about half the time with the useless message
+`fetch failed`. It is now understood and fixed: `phase0.test.js` regenerates the mobile
+fixtures with `execFileSync`, which blocks the process — and that process is also the
+HTTP server the other tests talk to. Blocking it for ~4s starves both sides' keep-alive
+timers, and on resume the server closes the socket the client has just used
+(`ECONNRESET`). Two earlier attempts treated the symptom (a login retry, a bind-address
+change); the retry is kept only as a loud last resort. The generator is now awaited.
+
+Reproduced at ~50% before the fix (3 failures in 6 runs), then 6/6 and three full-suite
+runs clean after it.
+
+### Two mobile defects the failing tests exposed
+
+- `svc_$status` was used for shipment statuses, but `svc_*` is the service-order
+  vocabulary and has no `in_transit` — an Arabic user would have seen a raw English key.
+- That vocabulary was itself incomplete: `booked`, `delivered` and `cancelled` had no
+  translation in either locale, so every shipment in those states leaked a key. ar/en
+  are now symmetric at 113 keys, checked mechanically.
+
+### Not built, deliberately
+
+The hub **operator** screens (receiving, inspection, consolidation) are not in the app.
+The buyer's journey view is. A screen for a demo account that cannot use it would be UI
+claiming a capability that is not wired, which the standing constraints forbid.
 
 ## Phase 1 — service orders with independent providers
 
