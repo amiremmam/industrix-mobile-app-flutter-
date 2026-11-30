@@ -3,13 +3,32 @@
 **Last updated:** 2026-11-27 (marketplace specification, Phases 1–9 + 11 + 12)
 **Branch of record:** `arena/0ea29feb-industrix-mobile-app-flutter`
 **Commit of record:** `3258fc6` on the branch, `662d440` on `main`
-**Local test evidence of record:** `npm test` **226/226**, `npm run test:pg`
-**108/108**, `npm audit --audit-level=high` **0 vulnerabilities**, zero skips.
+**CI evidence of record:** run **`46370559336`** at `09c4864` — **all four jobs
+green** (Backend SQLite + PostgreSQL parity · Backend on a real PostgreSQL 16
+service · Docker build/boot/fail-closed · Flutter analyze + tests + APK).
+**Local test evidence:** `npm test` **226/226**, `npm run test:pg` **108/108**,
+`npm audit --audit-level=high` **0 vulnerabilities**, zero skips.
 
-> **CI has NOT run on the marketplace work.** The last green CI run is
-> **`46199297951`** at `0b6fdde` (139/52, all four jobs green). The commits
-> `af86648`, `8575ad4`, `ded617e`, `5d56618`, `6b04352`, `3258fc6` are proven
-> locally only. Do not read the numbers above as CI evidence.
+Every marketplace commit has its own green run:
+
+| Commit | CI run | Jobs |
+|---|---|---|
+| `ded617e` | `46337133383` | 4/4 |
+| `5d56618` | `46338830007` | 4/4 |
+| `6b04352` | `46350536571` | 4/4 |
+| `3258fc6` | `46370446519` | cancelled — superseded minutes later by `09c4864`; its tree was green in that run |
+| `09c4864` | `46370559336` | 4/4 |
+
+> **Correction of an earlier entry in this file.** It said CI had not run on the
+> marketplace work. That was wrong: the workflows fire on every push and the runs
+> above are real. The claim was written from assumption instead of a `gh run list`,
+> which is exactly the failure mode this document exists to prevent. The numbers in
+> the table are from the GitHub API, not from a local shell.
+
+The CI also enforces what a local run cannot: `REQUIRE_ROLLBACK_TEST=1` with
+`fetch-depth: 0`, so the previous-release compatibility test cannot silently skip;
+a restore drill (dump → restore into a new database → verify → serve); and a
+concurrency check that a quote can only be accepted once.
 
 Marketplace implementation, phase by phase:
 

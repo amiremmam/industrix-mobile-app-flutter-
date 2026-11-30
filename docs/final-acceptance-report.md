@@ -16,8 +16,17 @@ Evidence basis for every number in this document:
 | `cd backend && npm run test:pg` | 108 / 108 pass, 0 skipped |
 | `cd backend && npm audit --audit-level=high` | 0 vulnerabilities |
 
-These are **local** runs. The last green CI run is `46199297951` at `0b6fdde`
-(139 tests); none of the commits above have been through CI.
+**CI is green on this work:** run **`46370559336`** at `09c4864`, all four jobs —
+Backend SQLite + PostgreSQL parity, Backend on a real PostgreSQL 16 service,
+Docker build/boot/fail-closed, Flutter analyze + tests + APK.
+
+> Correction: an earlier version of this report said CI had not run. That was
+> false and was written from assumption. The runs are listed per commit in
+> `docs/STATUS.md`.
+
+The CI enforces three things a local run cannot: `REQUIRE_ROLLBACK_TEST=1` with
+`fetch-depth: 0` so the previous-release test cannot skip, a restore drill
+(dump → restore → verify → serve), and a concurrency check on quote acceptance.
 
 ---
 
