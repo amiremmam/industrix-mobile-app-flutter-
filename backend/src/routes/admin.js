@@ -3,9 +3,11 @@ const express = require('express');
 const { z, pagination, paged } = require('../validation');
 const { get, run, query } = require('../db');
 const { authRequired, requirePermission } = require('../auth');
-const { notFound } = require('../errors');
+const { notFound, badRequest } = require('../errors');
 const { audit } = require('../audit');
 const deadlines = require('../deadlines');
+const flags = require('../flags');
+const notificationsMod = require('../notifications');
 const { upload, storeFile, filePath, getFileOr404, signedUrlFor, readAuthorised, storageStatus } = require('../files');
 
 const router = express.Router();
@@ -138,6 +140,95 @@ router.get('/translations', (req, res) => {
   const out = {};
   for (const r of rows) { out[r.namespace] = out[r.namespace] || {}; out[r.namespace][r.key] = lang === 'en' ? r.en : r.ar; }
   res.json({ data: out });
+});
+
+// ── Feature flags ──────────────────────────────────────────────────────────
+// Readable by anyone with reports.view so the UI can hide features that are off;
+// writable only by settings.manage. An unknown key is a 400, not a silent insert:
+// a flag that nothing reads would be a switch that does nothing.
+router.get('/admin/feature-flags', authRequired, requirePermission('reports.view'), (req, res) => {
+  res.json({ data: flags.list(), limits: flags.LIMITS });
+});
+
+router.patch('/admin/feature-flags/:key', authRequired, requirePermission('settings.manage'), (req, res, next) => {
+  try {
+    const key = req.params.key;
+    if (!flags.isKnown(key)) {
+      return next(badRequest(`Unknown feature flag: ${key}`, { known: Object.keys(flags.DEFAULTS) }));
+    }
+    const enabled = Boolean(req.body && req.body.enabled);
+    const before = flags.list().find((f) => f.key === key);
+    run(`INSERT INTO feature_flags (key, enabled, description, updated_by, updated_at)
+         VALUES (?,?,?,?,CURRENT_TIMESTAMP)
+         ON CONFLICT (key) DO UPDATE SET enabled = excluded.enabled,
+           updated_by = excluded.updated_by, updated_at = CURRENT_TIMESTAMP`,
+      [key, enabled ? 1 : 0, flags.DEFAULTS[key].description, req.user.id]);
+    audit(req.user.id, 'feature_flag.update', 'feature_flag', null,
+      { enabled: before.enabled }, { enabled }, req.ip);
+    res.json({ data: flags.list().find((f) => f.key === key) });
+  } catch (e) { next(e); }
+});
+
+// ── Notification audit and the provider queue ──────────────────────────────
+// Push and email have no provider in this build. That is not hidden: the queue
+// view exists precisely so an operator can see every intent that is waiting on a
+// provider, with the reason, rather than assuming delivery happened.
+router.get('/admin/notifications', authRequired, requirePermission('reports.view'), (req, res) => {
+  const { page, limit } = pagination(req);
+  const channel = req.query.channel;
+  const state = req.query.state;
+  const where = [];
+  const params = [];
+  if (channel) { where.push('o.channel = ?'); params.push(channel); }
+  if (state) { where.push('o.state = ?'); params.push(state); }
+  const clause = where.length ? `WHERE ${where.join(' AND ')}` : '';
+  const total = query(`SELECT COUNT(*) AS c FROM notification_outbox o ${clause}`, params)[0].c;
+  const rows = query(
+    `SELECT o.*, n.kind, n.title_ar, n.user_id, n.created_at AS notified_at
+       FROM notification_outbox o JOIN notifications n ON n.id = o.notification_id
+       ${clause} ORDER BY o.id DESC LIMIT ? OFFSET ?`,
+    [...params, limit, (page - 1) * limit]);
+  // The counts are what make this an operations view: how much is stuck, by channel.
+  const byChannel = query(`SELECT channel, state, COUNT(*) AS c FROM notification_outbox GROUP BY channel, state`);
+  paged(res, rows, total, page, limit, { by_channel: byChannel });
+});
+
+// Separate endpoint for the stuck subset, so "failed queue" is one call, not a filter
+// an operator has to remember to apply.
+router.get('/admin/notifications/failed', authRequired, requirePermission('reports.view'), (req, res) => {
+  const rows = query(
+    `SELECT o.*, n.kind, n.title_ar, n.user_id
+       FROM notification_outbox o JOIN notifications n ON n.id = o.notification_id
+      WHERE o.state IN ('failed','pending_provider') ORDER BY o.id DESC LIMIT 200`);
+  const pendingByChannel = query(
+    `SELECT channel, COUNT(*) AS c FROM notification_outbox WHERE state = 'pending_provider' GROUP BY channel`);
+  // Derived from CHANNEL CONFIGURATION, not from the rows. `[].every(...)` is
+  // vacuously true, so an empty queue used to report provider_configured: true —
+  // i.e. "delivery works" precisely when nothing had been sent yet.
+  const channels = notificationsMod.outboundChannels();
+  res.json({
+    data: rows,
+    summary: {
+      provider_configured: channels.every((c) => c.configured),
+      channels,
+      pending_by_channel: pendingByChannel,
+    },
+  });
+});
+
+// ── Expensive-operation usage ──────────────────────────────────────────────
+router.get('/admin/operations', authRequired, requirePermission('reports.view'), (req, res) => {
+  const since = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString().replace('T', ' ').slice(0, 19);
+  res.json({
+    data: {
+      limits: flags.LIMITS,
+      last_24h: query(
+        `SELECT operation, COUNT(*) AS c FROM operation_runs WHERE ran_at >= ? GROUP BY operation`,
+        [since]),
+      recent: query(
+        `SELECT operation, user_id, detail, ran_at FROM operation_runs ORDER BY id DESC LIMIT 50`),
+    },
+  });
 });
 
 // ── Scheduled work ─────────────────────────────────────────────────────────

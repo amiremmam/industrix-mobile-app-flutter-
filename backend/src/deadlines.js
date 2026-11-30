@@ -20,6 +20,7 @@
 // ─────────────────────────────────────────────────────────────────────────────
 const { run, query } = require('./db');
 const notifications = require('./notifications');
+const flags = require('./flags');
 
 const HOUR = 60 * 60 * 1000;
 // How far ahead "soon" looks. Wide enough that a once-hourly sweep never misses a
@@ -52,6 +53,9 @@ function deadlineOf(rfq) {
  * @returns {{soon:number, closed:number, considered:number}}
  */
 function sweepDeadlines({ now = Date.now() } = {}) {
+  // The flag is checked here rather than at the endpoint so every caller — the
+  // admin job, a test, a future scheduler — obeys the same switch.
+  if (!flags.isEnabled('deadlines.sweep')) return { soon: 0, closed: 0, considered: 0, disabled: true };
   const rfqs = query(
     `SELECT id, buyer_company_id, quote_deadline, status, title
        FROM rfqs

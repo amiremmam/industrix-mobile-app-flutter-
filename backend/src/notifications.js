@@ -25,6 +25,17 @@ const CHANNELS = {
   email: { enabled: false, provider: null, reason: 'no SMTP credential configured' },
 };
 
+/** Whether an out-of-band channel actually has a provider behind it. */
+function outboundChannels() {
+  return Object.entries(CHANNELS)
+    .filter(([k]) => k !== 'in_app')
+    .map(([channel, cfg]) => ({
+      channel,
+      configured: Boolean(cfg.enabled && cfg.provider),
+      reason: cfg.reason || (cfg.enabled ? null : 'disabled'),
+    }));
+}
+
 function hashKey(parts) {
   return crypto.createHash('sha256').update(parts.join('|')).digest('hex').slice(0, 40);
 }
@@ -145,5 +156,6 @@ function unreadCount(userId) {
 }
 
 module.exports = {
+  outboundChannels,
   CHANNELS, push, membersOf, notifyMatchedSuppliers, notifyQuoteReceived, unreadCount, hashKey,
 };

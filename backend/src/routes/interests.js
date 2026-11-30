@@ -14,6 +14,7 @@ const { notFound, forbidden } = require('../errors');
 const { audit } = require('../audit');
 const interests = require('../supplier_interest');
 const matching = require('../matching');
+const flags = require('../flags');
 const { notifyMatchedSuppliers } = require('../notifications');
 
 const router = express.Router();
@@ -127,11 +128,14 @@ router.post('/rfqs/:id/match', authRequired, (req, res, next) => {
     const mine = query('SELECT company_id FROM company_members WHERE user_id = ?', [req.user.id]).map((r) => Number(r.company_id));
     if (!req.roles.includes('super_admin') && !mine.includes(Number(rfq.buyer_company_id))) throw notFound('RFQ');
 
+    // A matching run is expensive; count it per user before doing the work.
+    flags.consumeOperation(req.user.id, 'rfq.match', { detail: `rfq:${rfq.id}` });
     const result = matching.matchRfq(rfq.id, { persist: true });
     if (result.error) return res.status(400).json({ error: { code: 'BAD_REQUEST', message: result.error } });
 
     let notified = 0;
-    if (req.body && req.body.notify) {
+    if (req.body && req.body.notify && flags.isEnabled('matching.notify')) {
+      flags.consumeOperation(req.user.id, 'rfq.notify_matched', { detail: `rfq:${rfq.id}` });
       notified = notifyMatchedSuppliers(rfq, result.matched, req.user.id);
     }
     audit(req.user.id, 'rfq.match', 'rfq', rfq.id, null,

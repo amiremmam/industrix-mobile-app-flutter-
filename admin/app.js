@@ -44,7 +44,7 @@ function logout() {
 }
 function showLogin() { $('#loginWrap').classList.remove('hidden'); $('#shell').classList.add('hidden'); }
 function showShell() { $('#loginWrap').classList.add('hidden'); $('#shell').classList.remove('hidden'); $('#adminName').textContent = state.user ? state.user.full_name : ''; renderNav(); render(); }
-const NAV = [['dashboard','📊 لوحة المؤشرات'],['users','👥 المستخدمون'],['companies','🏢 الشركات'],['taxonomy','🗂️ التصنيفات'],['products','📦 المنتجات'],['review','🔍 مراجعة المنتجات'],['rfqs','📋 طلبات الأسعار'],['matches','🎯 مطابقات الموردين'],['interests','🧭 اهتمامات الموردين'],['orders','🧾 الطلبات'],['audit','📜 سجل العمليات'],['reports','📈 التقارير'],['settings','⚙️ الإعدادات']];
+const NAV = [['dashboard','📊 لوحة المؤشرات'],['users','👥 المستخدمون'],['companies','🏢 الشركات'],['taxonomy','🗂️ التصنيفات'],['products','📦 المنتجات'],['review','🔍 مراجعة المنتجات'],['rfqs','📋 طلبات الأسعار'],['matches','🎯 مطابقات الموردين'],['interests','🧭 اهتمامات الموردين'],['orders','🧾 الطلبات'],['ops','🚦 الأعلام والحدود'],['notifications','📨 الإشعارات والحالة'],['audit','📜 سجل العمليات'],['reports','📈 التقارير'],['settings','⚙️ الإعدادات']];
 function renderNav() {
   $('#sideNav').innerHTML = NAV.map(([k, label]) => `<button data-nav="${k}" class="${state.view === k ? 'active' : ''}"><span>${label}</span></button>`).join('');
   document.querySelectorAll('[data-nav]').forEach(b => b.addEventListener('click', () => { state.view = b.dataset.nav; state.page = 1; renderNav(); render(); }));
@@ -138,6 +138,8 @@ async function render() {
     else if (state.view === 'matches') await vMatches(v);
     else if (state.view === 'interests') await vInterests(v);
     else if (state.view === 'orders') await vOrders(v);
+    else if (state.view === 'ops') await vOps(v);
+    else if (state.view === 'notifications') await vNotifications(v);
     else if (state.view === 'audit') await vAudit(v);
     else if (state.view === 'reports') await vReports(v);
     else if (state.view === 'settings') await vSettings(v);
@@ -263,6 +265,61 @@ async function vOrders(v) {
     </tbody></table>${pager(o.total)}`;
   bindPager();
 }
+// ── Feature flags, expensive-operation limits, notification queue ──────────
+// These three views exist because the underlying data is otherwise invisible: a
+// flag nobody can see is a mystery, and a provider queue nobody reads is how
+// "push is done" gets claimed falsely.
+async function vOps(v) {
+  const d = await api('GET', '/admin/feature-flags');
+  const ops = await api('GET', '/admin/operations');
+  const flagRows = d.data.map((f) => `<tr>
+      <td><code>${esc(f.key)}</code></td>
+      <td>${f.enabled ? '<span class="badge ok">مُفعّل</span>' : '<span class="badge err">مُعطّل</span>'}</td>
+      <td><span class="muted">${esc(f.source === 'default' ? 'افتراضي' : 'تجاوز')}</span></td>
+      <td class="muted">${esc(f.description || '')}</td>
+      <td><button class="btn btn-ghost btn-sm" data-flag="${esc(f.key)}" data-next="${f.enabled ? 0 : 1}">${f.enabled ? 'إيقاف' : 'تشغيل'}</button></td>
+    </tr>`).join('');
+  const limitRows = Object.entries(d.limits).map(([k, l]) =>
+    `<tr><td><code>${esc(k)}</code></td><td>${l.max}</td><td>${Math.round(l.windowMs / 60000)} دقيقة</td>
+     <td class="muted">${esc(l.description || '')}</td></tr>`).join('');
+  const usage = (ops.data.last_24h || []).map((u) =>
+    `<tr><td><code>${esc(u.operation)}</code></td><td>${u.c}</td></tr>`).join('');
+  v.innerHTML = `<div class="card"><h3>أعلام الميزات</h3>
+      <table><thead><tr><th>العلم</th><th>الحالة</th><th>المصدر</th><th>الوصف</th><th></th></tr></thead>
+      <tbody>${flagRows || '<tr><td colspan="5">لا توجد أعلام</td></tr>'}</tbody></table></div>
+    <div class="card" style="margin-top:16px"><h3>حدود العمليات المكلفة</h3>
+      <table><thead><tr><th>العملية</th><th>الحد</th><th>النافذة</th><th>الوصف</th></tr></thead>
+      <tbody>${limitRows}</tbody></table>
+      <p class="muted" style="margin-top:10px">الاستخدام في آخر ٢٤ ساعة:</p>
+      <table><tbody>${usage || '<tr><td class="muted">لا يوجد استخدام مسجّل</td></tr>'}</tbody></table></div>`;
+  document.querySelectorAll('[data-flag]').forEach((b) => b.addEventListener('click', async () => {
+    try {
+      // The button sends the OPPOSITE of the current state: a toggle that reads its
+      // own label is how a flag ends up flipped twice.
+      await api('PATCH', `/admin/feature-flags/${b.dataset.flag}`, { enabled: b.dataset.next === '1' });
+      toast('تم'); render();
+    } catch (e) { toast(e.message, true); }
+  }));
+}
+
+async function vNotifications(v) {
+  const failed = await api('GET', '/admin/notifications/failed');
+  const byChannel = (failed.summary.pending_by_channel || [])
+    .map((x) => `<li><code>${esc(x.channel)}</code>: ${x.c}</li>`).join('');
+  const rows = failed.data.map((r) => `<tr>
+      <td>${r.id}</td><td>${esc(r.channel)}</td><td>${esc(r.state)}</td>
+      <td>${esc(r.kind || '')}</td><td class="muted">${esc(r.reason || '')}</td>
+    </tr>`).join('');
+  v.innerHTML = `<div class="card"><h3>حالة قنوات الإرسال</h3>
+      ${failed.summary.provider_configured
+        ? '<p><span class="badge ok">مزود مُهيّأ</span></p>'
+        : '<p><span class="badge err">لا يوجد مزود</span> — Push وEmail مسجّلان كـ pending_provider ولا يُدّعى أنهما أُرسلا.</p>'}
+      <ul>${byChannel || '<li class="muted">لا يوجد شيء معلّق</li>'}</ul></div>
+    <div class="card" style="margin-top:16px"><h3>الطابور المنتظر / الفاشل (${failed.data.length})</h3>
+      <table><thead><tr><th>#</th><th>القناة</th><th>الحالة</th><th>النوع</th><th>السبب</th></tr></thead>
+      <tbody>${rows || '<tr><td colspan="5" class="muted">الطابور فارغ</td></tr>'}</tbody></table></div>`;
+}
+
 async function vAudit(v) {
   const a = await api('GET', `/admin/audit?page=${state.page}&limit=20`);
   v.innerHTML = `<table><thead><tr><th>#</th><th>الفاعل</th><th>الإجراء</th><th>الكيان</th><th>الوقت</th></tr></thead><tbody>

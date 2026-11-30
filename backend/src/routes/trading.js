@@ -13,6 +13,7 @@ const matching = require('../matching');
 const pricing = require('../pricing');
 const notifications = require('../notifications');
 const payments = require('../payments');
+const flags = require('../flags');
 const RFQ_STATUSES = ['draft', 'open', 'quoted', 'awarded', 'closed', 'cancelled'];
 const ORDER_STATUSES = ['confirmed', 'preparing', 'shipped', 'delivered', 'completed', 'cancelled'];
 
@@ -304,7 +305,18 @@ router.post('/rfqs', authRequired, requireFeature('create_rfq'), validate(rfqSch
     // company must be addressed by this RFQ") keeps working unchanged. Without
     // this, a matched supplier would be notified but refused at quote time.
     let matchSummary = null;
-    if (d.matching_mode !== 'manual') {
+    // `matching.auto_match` can switch automatic matching off without breaking the
+    // request: the RFQ is still created and its explicit recipients still notified,
+    // and the response says matching was skipped and why.
+    const autoMatch = d.matching_mode !== 'manual' && flags.isEnabled('matching.auto_match');
+    if (d.matching_mode !== 'manual' && !autoMatch) {
+      matchSummary = { matched: 0, added: 0, notified: 0, excluded: 0, skipped: 'matching.auto_match' };
+    }
+    if (autoMatch) {
+      // NOT rate-limited. Creating a request is the primary, ordinary workflow; a
+      // buyer composing several RFQs in a row is normal, so counting these refused
+      // legitimate users (it broke four existing tests before this was scoped).
+      // The expensive operation that gets a budget is the explicit re-run below.
       const result = matching.matchRfq(id, { persist: true });
       if (!result.error) {
         let added = 0;
@@ -314,7 +326,9 @@ router.post('/rfqs', authRequired, requireFeature('create_rfq'), validate(rfqSch
             added += 1;
           }
         }
-        const notified = notifications.notifyMatchedSuppliers(get('SELECT * FROM rfqs WHERE id = ?', [id]), result.matched, req.user.id);
+        const notified = flags.isEnabled('matching.notify')
+          ? notifications.notifyMatchedSuppliers(get('SELECT * FROM rfqs WHERE id = ?', [id]), result.matched, req.user.id)
+          : 0;
         matchSummary = { matched: result.matched.length, added, notified, excluded: result.excluded.length };
         audit(req.user.id, 'rfq.match', 'rfq', id, null, matchSummary, req.ip);
       } else {
@@ -968,6 +982,8 @@ router.post('/cart/checkout', authRequired, validate(z.object({
     }
     const items = query('SELECT * FROM cart_items WHERE buyer_company_id = ? ORDER BY id', [buyer]);
     if (items.length === 0) throw badRequest('The cart is empty');
+    // Checkout is expensive (it writes N orders); count it per user first.
+    flags.consumeOperation(req.user.id, 'cart.checkout', { detail: `buyer:${buyer}` });
 
     // Group by supplier: one child order per supplier is the whole point.
     const bySupplier = new Map();
@@ -978,6 +994,13 @@ router.post('/cart/checkout', authRequired, validate(z.object({
       const sid = Number(quote.supplier_company_id);
       if (!bySupplier.has(sid)) bySupplier.set(sid, []);
       bySupplier.get(sid).push({ item: it, quote });
+    }
+
+    // One supplier per order is always allowed; spanning several is the feature
+    // this flag controls, so turning it off degrades to single-supplier carts
+    // rather than breaking checkout entirely.
+    if (bySupplier.size > 1 && !flags.isEnabled('cart.multi_vendor')) {
+      throw forbidden('This deployment allows one supplier per order; split the cart');
     }
 
     const result = transaction(() => {
@@ -1118,6 +1141,7 @@ router.post('/master-orders/:id/payments', authRequired, validate(z.object({
     const m = get('SELECT * FROM master_orders WHERE id = ?', [req.params.id]);
     if (!m) throw notFound('Master order');
     assertCompanyAccess(req, m.buyer_company_id);
+    flags.requireFlag('payments.enabled');
     const out = payments.createTransaction({
       masterOrderId: Number(m.id),
       buyerCompanyId: Number(m.buyer_company_id),

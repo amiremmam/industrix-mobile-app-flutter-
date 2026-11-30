@@ -10,6 +10,8 @@ const forbidden = (msg = 'Forbidden') => new ApiError(403, 'FORBIDDEN', msg);
 const unauthorized = (msg = 'Unauthorized') => new ApiError(401, 'UNAUTHORIZED', msg);
 const badRequest = (msg, details) => new ApiError(400, 'BAD_REQUEST', msg, details);
 const conflict = (msg) => new ApiError(409, 'CONFLICT', msg);
+// 429 for a limit on expensive operations (and reserved for rate limits).
+const tooMany = (msg = 'Too many requests', details) => new ApiError(429, 'TOO_MANY_REQUESTS', msg, details);
 function errorHandler(err, req, res, next) {
   // Route handlers that parse inline (instead of using validate()) throw a
   // ZodError. Without this it surfaced as an unhandled 500 for what is plainly a
@@ -34,4 +36,4 @@ function errorHandler(err, req, res, next) {
   console.error('[api]', err);
   return res.status(500).json({ error: { code: 'INTERNAL', message: 'Internal server error' } });
 }
-module.exports = { ApiError, notFound, forbidden, unauthorized, badRequest, conflict, errorHandler };
+module.exports = { ApiError, notFound, forbidden, unauthorized, badRequest, conflict, tooMany, errorHandler };
