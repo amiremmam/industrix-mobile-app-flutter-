@@ -141,8 +141,10 @@ function notifyQuoteReceived(rfq, quote, { isLowest, totals }) {
         kind: 'quote.lower_price',
         titleAr: 'سعر أقل',
         titleEn: 'Lower price received',
-        bodyAr: `${rfq.title} — ${totals.grand} EGP${totals.delta != null ? ` (أقل بـ ${totals.delta})` : ''}`,
-        bodyEn: `${rfq.title} — ${totals.grand} EGP${totals.delta != null ? ` (${totals.delta} lower)` : ''}`,
+        bodyAr: `${rfq.title} — ${totals.grand} EGP${totals.delta != null
+          ? ` (أقل بـ ${totals.delta}${totals.percent != null ? ` · ${totals.percent}%` : ''})` : ''}`,
+        bodyEn: `${rfq.title} — ${totals.grand} EGP${totals.delta != null
+          ? ` (${totals.delta} lower${totals.percent != null ? ` · ${totals.percent}%` : ''})` : ''}`,
         dedupeKey: hashKey(['quote.lower_price', String(rfq.id), String(quote.id), String(userId)]),
       });
       if (l.created) created += 1;

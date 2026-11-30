@@ -312,6 +312,35 @@ test('phase7: landed cost is computed server-side and ignores a client-supplied 
   assert.equal(Number(quote.json.data.landed_total), 1100, 'net 1000 + shipping 100');
 });
 
+test('phase6: the quoted shipping price reaches the ORDER total, not just the comparison', async () => {
+  // Regression: quoteTotals() read only quote_add_ons, while pricing.landedCost()
+  // read the structured shipping_price column. The comparison therefore included
+  // delivery and the order did not — an accepted quote was invoiced short by the
+  // shipping price. Both must now agree.
+  const r = await call('POST', '/rfqs', rfqBody(), tok.supplier);
+  const rfqId = r.json.data.id;
+  const quote = await call('POST', `/rfqs/${rfqId}/quotes`, {
+    supplier_company_id: fx.supA.companyId,
+    includes_shipping: true,
+    paid_delivery: true,
+    shipping_price: 300,
+    delivery_governorate_ids: [fx.gov],
+    lines: [{ description: 'محبس', qty: 10, unit_price: 1000, currency: 'EGP' }],
+  }, fx.supA.token);
+  assert.equal(quote.status, 201, JSON.stringify(quote.json));
+
+  const compare = await call('GET', `/rfqs/${rfqId}/compare`, undefined, tok.supplier);
+  const landed = Number(compare.json.data.quotes[0].intelligence.landed_total);
+  assert.equal(landed, 10300, 'landed cost includes the 300 shipping');
+
+  const accept = await call('POST', `/quotes/${quote.json.data.id}/accept`, {}, tok.supplier);
+  assert.equal(accept.status, 201, JSON.stringify(accept.json));
+  assert.equal(Number(accept.json.data.net_total), 10000);
+  assert.equal(Number(accept.json.data.shipping_total), 300, 'the order carries the shipping line');
+  assert.equal(Number(accept.json.data.grand_total), 10300,
+    'the order total equals the landed cost the buyer was shown');
+});
+
 test('phase7: a strictly lower quote raises a lower-price alert; an equal one does not', async () => {
   const r = await call('POST', '/rfqs', rfqBody(), tok.supplier);
   const rfqId = r.json.data.id;

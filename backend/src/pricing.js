@@ -150,11 +150,15 @@ function computeRfqIntelligence(rfqId, quoteTotals, { persist = true } = {}) {
 function isNewLowest(landed, previousLadder) {
   if (!previousLadder.length) return { isLowest: false, firstQuote: true, previousLowest: null };
   const previousLowest = Math.min(...previousLadder.map((r) => Number(r.landed_total)));
+  const delta = round2(previousLowest - landed);
   return {
     isLowest: landed < previousLowest,
     firstQuote: false,
     previousLowest,
-    delta: round2(previousLowest - landed),
+    delta,
+    // The spec asks for the delta AND its percentage: "1300 EGP" means something
+    // very different on a 1500 EGP order than on a 50000 EGP one.
+    percent: previousLowest > 0 ? round2((delta / previousLowest) * 100) : null,
   };
 }
 

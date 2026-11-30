@@ -510,7 +510,11 @@ router.post('/rfqs/:id/quotes', authRequired, requireFeature('submit_quote'), va
       { supplier_company_id: d.supplier_company_id, lines: d.lines.length, landed_total: landed && landed.landed_total }, req.ip);
     notifications.notifyQuoteReceived(rfq, { id }, {
       isLowest: lowestCheck.isLowest,
-      totals: { grand: totals.grand, delta: lowestCheck.delta ?? null },
+      totals: {
+        grand: totals.grand,
+        delta: lowestCheck.delta ?? null,
+        percent: lowestCheck.percent ?? null,
+      },
     });
     res.status(201).json({
       data: {
@@ -529,7 +533,15 @@ function quoteTotals(quoteId) {
   const byKind = {};
   for (const a of addOns) byKind[a.kind] = (byKind[a.kind] || 0) + Number(a.amount);
   const vat = byKind['vat'] || 0;
-  const shipping = byKind['shipping'] || 0;
+  // Phase 6 stores shipping as a structured column, not an add-on. Reading only
+  // the add-ons left `shipping_price` out of the quote totals, so an order built
+  // from an accepted quote was invoiced SHORT by the delivery price (the landed
+  // cost used for comparison included it, the order did not). The quoted shipping
+  // price wins; a legacy shipping add-on is the fallback.
+  const quote = get('SELECT includes_shipping, shipping_price FROM quotes WHERE id = ?', [quoteId]);
+  const shipping = Number(quote && quote.includes_shipping)
+    ? Number((quote && quote.shipping_price) ?? byKind['shipping'] ?? 0)
+    : (byKind['shipping'] || 0);
   const services = Object.entries(byKind).filter(([k]) => !['vat', 'shipping'].includes(k)).reduce((s, [, v]) => s + v, 0);
   return { net, vat, shipping, services, grand: net + vat + shipping + services, lines, addOns };
 }
