@@ -376,6 +376,10 @@ void _serviceOrderSheetTests() {
   testWidgets('the service-orders sheet lists a real order with its provider and state',
       (tester) async {
     await tester.pumpWidget(MaterialApp(
+      // The real app pins Arabic (lib/app.dart). A bare MaterialApp defaults to
+      // English, so without this the UI strings resolve to their English values and
+      // the assertions would be testing a locale the app never shows.
+      locale: const Locale('ar'),
       localizationsDelegates: const [
         DefaultMaterialLocalizations.delegate,
         DefaultWidgetsLocalizations.delegate,
@@ -388,16 +392,25 @@ void _serviceOrderSheetTests() {
     ));
     await tester.pumpAndSettle();
     // The provider is named: before this phase the buyer could not tell who, or whether
-    // anyone, was responsible for the installation they paid for.
-    expect(find.textContaining('شركة التركيبات'), findsOneWidget,
+    // anyone, was responsible for the installation they paid for. `findsWidgets`, not
+    // `findsOneWidget`: the payload names the provider on the order AND on the provider
+    // line, and asserting exactly one would contradict the fixture.
+    expect(find.textContaining('شركة التركيبات'), findsWidgets,
         reason: 'visible: ${_visibleTexts(tester)}');
-    expect(find.textContaining('#7'), findsOneWidget);
+    expect(find.textContaining('#7'), findsWidgets);
+    // And the state is rendered as a real label, not the raw enum value.
+    expect(find.text('بانتظار القبول'), findsWidgets,
+        reason: 'the status must be readable Arabic: ${_allTexts(tester)}');
   });
 
   testWidgets('a pending order offers acceptance rather than a dead screen', (tester) async {
     // Same delegates as the other test: without them the widget resolves its locale
     // against a material app that has none, and the failure reads as a rendering bug.
     await tester.pumpWidget(MaterialApp(
+      // The real app pins Arabic (lib/app.dart). A bare MaterialApp defaults to
+      // English, so without this the UI strings resolve to their English values and
+      // the assertions would be testing a locale the app never shows.
+      locale: const Locale('ar'),
       localizationsDelegates: const [
         DefaultMaterialLocalizations.delegate,
         DefaultWidgetsLocalizations.delegate,
@@ -409,9 +422,12 @@ void _serviceOrderSheetTests() {
       ),
     ));
     await tester.pumpAndSettle();
-    // At least one advance action is rendered for a live order.
+    // A pending order offers its next step, and the button says which step in words
+    // rather than showing a status code.
     expect(find.byType(OutlinedButton), findsWidgets,
         reason: 'visible: ${_visibleTexts(tester)}');
+    expect(find.text('تم القبول'), findsWidgets,
+        reason: 'the offered action must be a readable label: ${_allTexts(tester)}');
   });
 }
 
@@ -435,6 +451,10 @@ void _shipmentLegsSheetTests() {
   testWidgets('the journey sheet marks which leg the goods are on and that it stopped at a hub',
       (tester) async {
     await tester.pumpWidget(MaterialApp(
+      // The real app pins Arabic (lib/app.dart). A bare MaterialApp defaults to
+      // English, so without this the UI strings resolve to their English values and
+      // the assertions would be testing a locale the app never shows.
+      locale: const Locale('ar'),
       localizationsDelegates: const [
         DefaultMaterialLocalizations.delegate,
         DefaultWidgetsLocalizations.delegate,
