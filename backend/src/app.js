@@ -109,6 +109,7 @@ app.get('/api/v1/ready', (req, res) => {
 app.use('/api/v1', require('./routes/auth'));
 app.use('/api/v1', require('./routes/catalog'));
 app.use('/api/v1', require('./routes/trading'));
+app.use('/api/v1', require('./routes/interests'));
 app.use('/api/v1', require('./routes/admin'));
 
 // Static clients (web platform + admin dashboard)
