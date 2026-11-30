@@ -12,11 +12,12 @@ Evidence basis for every number in this document:
 
 | Command | Result |
 |---|---|
-| `cd backend && npm test` | 226 / 226 pass, 0 skipped |
-| `cd backend && npm run test:pg` | 108 / 108 pass, 0 skipped |
+| `cd backend && npm test` | 245 / 245 pass, 0 skipped |
+| `cd backend && npm run test:pg` | 127 / 127 pass, 0 skipped |
 | `cd backend && npm audit --audit-level=high` | 0 vulnerabilities |
 
-**CI is green on this work:** run **`46370559336`** at `09c4864`, all four jobs —
+**CI is green on this work:** run **`46406899161`** at `7fb920d` (and `46370559336`
+at `09c4864` before it), all four jobs —
 Backend SQLite + PostgreSQL parity, Backend on a real PostgreSQL 16 service,
 Docker build/boot/fail-closed, Flutter analyze + tests + APK.
 
@@ -129,6 +130,38 @@ mandatory backend items are covered; see §7 for the UI gap.
 | FCM push | server credential | outbox rows `pending_provider` |
 | SMTP email | credentials | outbox rows `pending_provider` |
 | Payment gateway | provider + credentials + approval | `payment_not_configured`; no code path reaches `successful` |
+
+## 7b. Anti-harvesting layer (disclosure limits)
+
+Added on request: stop the platform being pulled wholesale. Three mechanisms, all
+tested, all in `backend/src/disclosure.js` + migration `012_disclosure_limits.sql`.
+
+| Mechanism | What it does | Why not the obvious alternative |
+|---|---|---|
+| Row budgets per viewer per window | Each viewer gets an hourly allowance per public resource, charged in **rows** | A global HTTP rate limit is generous for a person and useless against a patient crawler: `limit=1` × 100 costs the same as `limit=100` × 1 |
+| Budgets stored in the database | State survives instance replacement and is shared across instances | In-memory counters reset on Cloud Run cold start (this is the mechanism behind finding **F-5**) and can be spread across instances |
+| Atomic `UPDATE … WHERE used + ? <= ?` | Check and write are one statement | Read-then-write lets two concurrent requests both take the last row |
+| Deep offset refused past a ceiling | `page=1..5000` no longer walks a table; `after_id` walks forward only | Silently clamping would let a crawler believe it had seen everything |
+| Whitelist projections | A new column is hidden until deliberately published | A blacklist leaks every future column — that is how a commercial register lands on a public endpoint |
+| Availability buckets instead of `stock_qty` | Buyers see `in_stock` / `low`, not a supplier's exact inventory | Exact stock is a rival's intelligence, not a buyer's need |
+
+Identity: the user id when signed in, otherwise a salted SHA-256 of the address.
+**The address itself is never stored** — the table is read by operators, and an IP
+is personal data. Both properties are asserted by tests.
+
+Operators see it at `GET /admin/disclosure` (per-bucket limits, 24-hour refusals,
+most-refused viewers as ids/hashes) with an admin screen.
+
+**Honest limitation:** this raises the cost of harvesting; it does not make a public
+catalogue private. Anyone willing to use many addresses and many accounts can still
+read it slowly. What it removes is the single-afternoon dump. It is also **not a
+legal privacy claim** — it is a mechanism, tested as a mechanism.
+
+Bypass that CI does not prove but the operator should verify at deploy time: a CDN or
+proxy **in front of** this service must forward `X-Forwarded-For` and the deployment
+must keep `trust proxy` at exactly one hop, or every request looks like one viewer
+and the first budget is shared by the world. That wiring is asserted as source in
+`test/limits.test.js`, not as live behaviour.
 
 ## 8. Features not implemented
 

@@ -2,11 +2,11 @@
 
 **Last updated:** 2026-11-27 (marketplace specification, Phases 1–9 + 11 + 12)
 **Branch of record:** `arena/0ea29feb-industrix-mobile-app-flutter`
-**Commit of record:** `3258fc6` on the branch, `662d440` on `main`
-**CI evidence of record:** run **`46370559336`** at `09c4864` — **all four jobs
+**Commit of record:** `7fb920d` on the branch, `662d440` on `main`
+**CI evidence of record:** run **`46406899161`** at `7fb920d` — **all four jobs
 green** (Backend SQLite + PostgreSQL parity · Backend on a real PostgreSQL 16
 service · Docker build/boot/fail-closed · Flutter analyze + tests + APK).
-**Local test evidence:** `npm test` **226/226**, `npm run test:pg` **108/108**,
+**Local test evidence:** `npm test` **245/245**, `npm run test:pg` **127/127**,
 `npm audit --audit-level=high` **0 vulnerabilities**, zero skips.
 
 Every marketplace commit has its own green run:
@@ -18,6 +18,8 @@ Every marketplace commit has its own green run:
 | `6b04352` | `46350536571` | 4/4 |
 | `3258fc6` | `46370446519` | cancelled — superseded minutes later by `09c4864`; its tree was green in that run |
 | `09c4864` | `46370559336` | 4/4 |
+| `e99ef58` | `46401687527` | 4/4 |
+| `7fb920d` | `46406899161` | 4/4 |
 
 > **Correction of an earlier entry in this file.** It said CI had not run on the
 > marketplace work. That was wrong: the workflows fire on every push and the runs
@@ -40,6 +42,7 @@ Marketplace implementation, phase by phase:
 | `5d56618` | 8–9 — multi-vendor cart, payments model | 209/209 · 91/91 |
 | `6b04352` | 11 — flags, operation limits, notification ops | 224/224 · 106/106 |
 | `3258fc6` | 12 — Definition of Done + two money fixes | 226/226 · 108/108 |
+| `7fb920d` | anti-harvesting: budgets, keyset paging, anonymised projections | 245/245 · 127/127 |
 
 Full verdict per area: **`docs/final-acceptance-report.md`**.
 Requirement → test mapping: **`docs/phase-12-test-matrix.md`**.
@@ -50,8 +53,19 @@ rows are `pending_provider`); payments record intent only and never reach
 `successful`; the Flutter app was not extended for the new features.
 
 The security findings table below is from the earlier pre-launch review and still
-applies: **F-4 remains open and unfixable from this session**; F-5, F-8, F-9, F-10
-remain open and documented.
+applies: **F-4 remains open and unfixable from this session**; F-5 is now fixed for
+the disclosure budgets (the storage is in the database) but still open for the
+general HTTP buckets; F-8, F-9 and F-10 remain open and documented.
+
+**Anti-harvesting (requested after the marketplace work).** The public catalogue is
+budgeted per viewer per hour, charged in rows, with the counters in the database so
+they survive an instance change; deep offset pagination is refused past a ceiling and
+replaced by `after_id`; and public projections are whitelists, so a company row
+carries no commercial register, tax id, address or contact, and an offer carries an
+availability bucket instead of an exact stock figure. Mechanism, limits and the
+operator view are in `docs/final-acceptance-report.md` §7b. It raises the cost of
+harvesting; it does not make a public catalogue private, and it is not a legal
+privacy claim.
 
 **Pre-launch security review — findings fixed on 2026-11-28 (8th pass).**
 
@@ -63,7 +77,8 @@ remain open and documented.
 | F-4 | `refs/pull/1/head` still serves the old `industrix.db` | **open, not fixable from this session** |
 | F-6 | `POST /devices` moved a push token to any caller | **fixed** — 409 unless the caller owns it or the owner released it |
 | F-7 | A failed audit write was swallowed by `console.error` | **fixed** — `audit.write_failed` structured log line |
-| F-5, F-8, F-9, F-10 | per-process rate-limit store, OTP has no attempt counter, 4 major versions behind, LIKE full scans | **open** (documented) |
+| F-5 | per-process rate-limit store (the express-rate-limit buckets) | **partly fixed** — the *disclosure* budgets (catalogue/company harvesting) are persisted in `disclosure_budgets` and survive a cold start or an instance change, pinned by `test/disclosure.test.js`. The general HTTP buckets in `app.js` are still in-memory per process |
+| F-8, F-9, F-10 | OTP has no attempt counter, 4 major versions behind, LIKE full scans | **open** (documented) |
 
 RLS deliberately does **not** live in a migration: the runner executes every file
 against SQLite and PGlite in CI, where the `anon` role does not exist, so a
