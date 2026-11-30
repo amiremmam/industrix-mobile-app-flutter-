@@ -64,6 +64,12 @@ abstract class AppStrings {
     'picked_up': 'تم الاستلام من المرسل',
     'in_transit': 'في الطريق',
     'out_for_delivery': 'خرج للتسليم',
+    // Shipment states that were falling through to the raw English key wherever a
+    // shipment status was rendered. Found while wiring the legs sheet: the vocabulary
+    // was incomplete, not just the screen.
+    'booked': 'تم الحجز',
+    'delivered': 'تم التسليم',
+    'cancelled': 'ملغي',
     'cancel': 'إلغاء',
     'confirm': 'تأكيد',
     'otp': 'رمز التسليم',
@@ -178,6 +184,9 @@ abstract class AppStrings {
     'picked_up': 'Picked up',
     'in_transit': 'In transit',
     'out_for_delivery': 'Out for delivery',
+    'booked': 'Booked',
+    'delivered': 'Delivered',
+    'cancelled': 'Cancelled',
     'cancel': 'Cancel',
     'confirm': 'Confirm',
     'otp': 'Delivery code',

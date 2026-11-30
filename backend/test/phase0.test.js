@@ -14,7 +14,9 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { execFileSync } = require('node:child_process');
+const { execFile, execFileSync } = require('node:child_process');
+const { promisify } = require('node:util');
+const execFileAsync = promisify(execFile);
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'ix-p0-'));
 process.env.NODE_ENV = 'test';
@@ -48,9 +50,29 @@ before(async () => {
   meta = require('../src/meta');
   flags = require('../src/flags');
   const app = require('../src/app');
-  await new Promise((r) => { server = app.listen(0, '0.0.0.0', r); });
+  await new Promise((r) => { server = app.listen(0, '127.0.0.1', r); });
   base = `http://127.0.0.1:${server.address().port}/api/v1`;
-  const login = await call('POST', '/auth/login', { identifier: 'admin@industrix.local', password: 'Admin123!' });
+
+  // `fetch failed` is what this file reported, intermittently, under load. It is the
+  // least useful message Node can produce, so the retry below turns "it failed" into
+  // either a pass or a message that says what actually happened. A socket that refuses
+  // a connection is not a business-rule failure and must not be reported as one.
+  let retriesUsed = 0;
+  const callWithRetry = async (attempts = 5) => {
+    let last;
+    for (let i = 0; i < attempts; i += 1) {
+      try {
+        return await call('POST', '/auth/login', { identifier: 'admin@industrix.local', password: 'Admin123!' });
+      } catch (e) {
+        last = e;
+        retriesUsed += 1;
+        await new Promise((r) => { setTimeout(r, 100 * (i + 1)); });
+      }
+    }
+    throw new Error(`login could not reach the listener after ${attempts} attempts: ${last && last.cause ? last.cause.code : last}`);
+  };
+  const login = await callWithRetry();
+  if (retriesUsed > 0) console.error(`[phase0] login needed ${retriesUsed} retr(ies): the listener was not accepting connections`);
   assert.equal(login.status, 200, JSON.stringify(login.json));
   tok = login.json.data.accessToken;
 });
@@ -114,7 +136,7 @@ test('contract: the Dart list contains no path the server does not have', () => 
   assert.equal(listed.length, served.size, 'the Dart list and the live table disagree on size');
 });
 
-test('contract: the committed fixtures match a fresh capture', () => {
+test('contract: the committed fixtures match a fresh capture', async () => {
   // Same reasoning as the Dart path list: the fixtures are captured from the server,
   // so a contract change reaches CI. Normalised for timestamps and tokens (see
   // scripts/gen-mobile-fixtures.js) — without that this test would fail on every run
@@ -123,8 +145,15 @@ test('contract: the committed fixtures match a fresh capture', () => {
   const snapshot = () => fs.readdirSync(fixDir).filter((f) => f.endsWith('.json'))
     .map((f) => `${f}:${fs.readFileSync(path.join(fixDir, f), 'utf8')}`).sort().join('\n');
   const before_ = snapshot();
-  execFileSync(process.execPath, [path.join(backendDir, 'scripts', 'gen-mobile-fixtures.js')], {
-    cwd: backendDir, env: { ...process.env }, stdio: 'pipe',
+  // ASYNCHRONOUS on purpose. `execFileSync` blocks this process — and this process is
+  // also the HTTP server other tests in this file are talking to. Blocking it for the
+  // ~4s the generator takes starves both sides' keep-alive timers at once, and when it
+  // resumes the server closes the idle socket while the client sends the next request
+  // on it. The symptom was a ~50% intermittent `ECONNRESET` (reported as the useless
+  // "fetch failed") on whichever test came next. Found by logging `e.cause.code`, not
+  // by guessing: it is a socket race, not a business-rule failure.
+  await execFileAsync(process.execPath, [path.join(backendDir, 'scripts', 'gen-mobile-fixtures.js')], {
+    cwd: backendDir, env: { ...process.env },
   });
   const after_ = snapshot();
   assert.equal(after_, before_,

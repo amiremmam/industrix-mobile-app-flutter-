@@ -104,7 +104,11 @@ class _ShipmentLegsSheetState extends State<ShipmentLegsSheet> {
             ),
             const SizedBox(height: 2),
             Text(
-              '${AppStrings.get('svc_$status', locale)}'
+              // Shipment statuses, not service-order statuses: `svc_*` keys belong to
+              // installation/consultation orders and have no `in_transit`, so using
+              // that prefix here rendered the raw English key to an Arabic user. The
+              // app already has the shipment vocabulary; this uses it.
+              '${AppStrings.get(status, locale)}'
               '${viaHub ? ' · ${AppStrings.get('viaHub', locale)}' : ''}',
               style: TextStyle(fontSize: 12, color: Theme.of(context).hintColor),
             ),
