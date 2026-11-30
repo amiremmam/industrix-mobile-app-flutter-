@@ -1,4 +1,6 @@
 'use strict';
+// Private database when a Postgres URL is configured (see test/pg-isolate.js).
+require('./pg-isolate')('limits');
 // Rate limiting: is the bucket key the *client*, or the proxy in front of it?
 //
 // `keyGenerator: (req) => req.ip` is only meaningful if `req.ip` is the real

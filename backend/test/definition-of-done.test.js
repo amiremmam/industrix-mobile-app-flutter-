@@ -1,4 +1,6 @@
 'use strict';
+// Private database when a Postgres URL is configured (see test/pg-isolate.js).
+require('./pg-isolate')('definition-of-done');
 // ─────────────────────────────────────────────────────────────────────────────
 // Phase 12 — the Definition of Done scenario, end to end, through the real API.
 //

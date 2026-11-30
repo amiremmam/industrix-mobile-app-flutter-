@@ -1,4 +1,6 @@
 'use strict';
+// Private database when a Postgres URL is configured (see test/pg-isolate.js).
+require('./pg-isolate')('offers-pricing');
 // ─────────────────────────────────────────────────────────────────────────────
 // Phases 4–7: matched pricing requests, the supplier offer form, and price
 // intelligence.

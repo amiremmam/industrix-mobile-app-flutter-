@@ -1,4 +1,6 @@
 'use strict';
+// Private database when a Postgres URL is configured (see test/pg-isolate.js).
+require('./pg-isolate')('multivendor-payments');
 // ─────────────────────────────────────────────────────────────────────────────
 // Phases 8 and 9: multi-vendor cart/orders, and payments as a model only.
 //

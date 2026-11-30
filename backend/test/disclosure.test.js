@@ -1,4 +1,6 @@
 'use strict';
+// Private database when a Postgres URL is configured (see test/pg-isolate.js).
+require('./pg-isolate')('disclosure');
 // ─────────────────────────────────────────────────────────────────────────────
 // Anti-harvesting: disclosure budgets, keyset pagination, anonymised projections.
 //

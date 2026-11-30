@@ -152,6 +152,10 @@ jobs:
           npm run seed
 
       - name: PostgreSQL suite (parity + isolation), re-run for order independence
+        # Each test file now creates and uses its OWN database (test/pg-isolate.js),
+        # and a re-run would otherwise inherit the previous run's data and hit
+        # duplicate-key errors. `--test-force-exit` is not used: node exits on its own
+        # once every file's handles close.
         run: |
           # Job logs are not always retrievable, so each run reports its own
           # failures as annotations: whatever breaks is named in the check run

@@ -1,4 +1,6 @@
 'use strict';
+// Private database when a Postgres URL is configured (see test/pg-isolate.js).
+require('./pg-isolate')('isolation');
 // Phase 9 — object-level authorisation matrix (BOLA / IDOR / negative RBAC).
 //
 // Every scenario builds its OWN users and companies. The shared demo accounts are

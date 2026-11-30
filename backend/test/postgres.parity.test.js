@@ -1,4 +1,6 @@
 'use strict';
+// Private database when a Postgres URL is configured (see test/pg-isolate.js).
+require('./pg-isolate')('postgres.parity');
 // PostgreSQL parity test: runs the REAL migrations, seed and HTTP API against
 // PostgreSQL (PGlite/wasm — the same PostgreSQL SQL surface as a managed instance)
 // and asserts the business flows behave identically to SQLite.

@@ -1,4 +1,6 @@
 'use strict';
+// Private database when a Postgres URL is configured (see test/pg-isolate.js).
+require('./pg-isolate')('webauth');
 // The web and admin clients used to call POST /auth/login and /auth/register and
 // nothing else. Production runs AUTH_MODE=firebase, which refuses both with 400,
 // so those clients could not sign in to a production backend at all.
