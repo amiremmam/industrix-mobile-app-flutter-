@@ -6,6 +6,7 @@ const { authRequired, requirePermission } = require('../auth');
 const { notFound, badRequest } = require('../errors');
 const { audit } = require('../audit');
 const { searchProducts, searchServices } = require('../search');
+const masterProducts = require('../master_products');
 
 const router = express.Router();
 const { requireFeature } = require('../accounts');
@@ -88,17 +89,147 @@ const productSchema = z.object({
   taxonomy_node_id: z.number().int(), brand_id: z.number().int().nullable().optional(),
   manufacturer: z.string().optional(), model: z.string().optional(), unit_id: z.number().int().nullable().optional(),
   origin_country: z.string().optional(), condition: z.enum(['new', 'used', 'refurbished']).default('new'),
-  status: z.enum(['draft', 'active', 'inactive']).default('draft'), keywords: z.string().optional(),
+  keywords: z.string().optional(), keywords_en: z.string().optional(),
+  product_type: z.string().optional(), category: z.string().optional(), specialization: z.string().optional(),
+  spec_summary: z.string().optional(),
+  // Specifications are structured attribute values, keyed by attribute_definitions.id.
+  specifications: z.union([
+    z.array(z.object({ attribute_id: z.number().int(), value: z.union([z.string(), z.number()]) })),
+    z.record(z.string(), z.union([z.string(), z.number()])),
+  ]).optional(),
+  variants: z.array(z.object({
+    name_ar: z.string().min(1), name_en: z.string().optional(), sku: z.string().optional(),
+    model: z.string().optional(), configuration: z.string().optional(), spec_summary: z.string().optional(),
+    status: z.enum(['active', 'inactive']).default('active'), sort_order: z.number().int().default(0),
+  })).optional(),
 });
-router.post('/products', authRequired, requireFeature('publish_product'), requirePermission('products.manage'), validate(productSchema), (req, res, next) => {
+
+// CREATION IS DRAFT-ONLY. `status` used to be accepted from the body, so anyone
+// holding products.manage could publish to the public catalog with no review.
+// Publication is now a consequence of reviewProduct(approve) and nothing else.
+router.post('/products', authRequired, requirePermission('products.manage'), validate(productSchema), (req, res, next) => {
   try {
-    const d = req.validated;
-    const { id } = run(`INSERT INTO products (sku, name_ar, name_en, description_ar, description_en, taxonomy_node_id, brand_id, manufacturer, model, unit_id, origin_country, condition, status, keywords, created_by)
-      VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
-      [d.sku, d.name_ar, d.name_en || null, d.description_ar || null, d.description_en || null, d.taxonomy_node_id, d.brand_id || null, d.manufacturer || null, d.model || null, d.unit_id || null, d.origin_country || null, d.condition, d.status, d.keywords || null, req.user.id]);
-    audit(req.user.id, 'product.create', 'product', id, null, d, req.ip);
+    const id = masterProducts.createMasterProduct(req.validated, req.user.id);
+    audit(req.user.id, 'product.create', 'product', id, null, { sku: req.validated.sku, review_status: 'draft' }, req.ip);
     res.status(201).json({ data: get('SELECT * FROM products WHERE id = ?', [id]) });
   } catch (e) { next(e); }
+});
+
+// ── Master Product review lifecycle ─────────────────────────────────────────
+// Edits are allowed on any non-archived product, but editing an approved one
+// sends it back to review — approval is a decision about specific content.
+const productUpdateSchema = productSchema.omit({ sku: true }).partial();
+
+router.patch('/products/:id', authRequired, requirePermission('products.manage'), validate(productUpdateSchema), (req, res, next) => {
+  try {
+    const result = masterProducts.updateMasterProduct(req.params.id, req.validated, req.user.id);
+    audit(req.user.id, 'product.update', 'product', req.params.id, null, result, req.ip);
+    res.json({ data: { ...get('SELECT * FROM products WHERE id = ?', [req.params.id]), changed: result.changed } });
+  } catch (e) { next(e); }
+});
+
+router.post('/products/:id/submit', authRequired, requirePermission('products.manage'), (req, res, next) => {
+  try {
+    res.json({ data: masterProducts.submitForReview(req.params.id, req.user.id) });
+  } catch (e) { next(e); }
+});
+
+// Approving is a different authority from editing: a reviewer may not be the
+// author. super_admin is exempt (documented in auth.requirePermission).
+router.post('/products/:id/review', authRequired, requirePermission('products.review'), (req, res, next) => {
+  try {
+    const { decision, note } = z.object({
+      decision: z.enum(['approve', 'reject']), note: z.string().max(2000).optional(),
+    }).parse(req.body);
+    const p = get('SELECT created_by FROM products WHERE id = ?', [req.params.id]);
+    if (!p) throw notFound('Product');
+    if (Number(p.created_by) === Number(req.user.id) && !req.roles.includes('super_admin')) {
+      // Without this, a reviewer with approve rights could rubber-stamp their own
+      // listing and the "review" would be theatre.
+      const { forbidden } = require('../errors');
+      throw forbidden('A reviewer may not approve a product they created');
+    }
+    const data = masterProducts.reviewProduct(req.params.id, decision, note, req.user.id);
+    res.json({ data });
+  } catch (e) { next(e); }
+});
+
+router.post('/products/:id/archive', authRequired, requirePermission('products.review'), (req, res, next) => {
+  try {
+    res.json({ data: masterProducts.archiveProduct(req.params.id, req.user.id) });
+  } catch (e) { next(e); }
+});
+
+router.get('/products/:id/revisions', authRequired, requirePermission('products.manage'), (req, res, next) => {
+  try {
+    const p = get('SELECT id FROM products WHERE id = ?', [req.params.id]);
+    if (!p) throw notFound('Product');
+    res.json({ data: query('SELECT id, revision_no, change_kind, summary, actor_user_id, created_at FROM product_revisions WHERE product_id = ? ORDER BY revision_no DESC', [req.params.id]) });
+  } catch (e) { next(e); }
+});
+
+// ── Variants ────────────────────────────────────────────────────────────────
+router.get('/products/:id/variants', (req, res, next) => {
+  try {
+    res.json({ data: query('SELECT * FROM product_variants WHERE product_id = ? ORDER BY sort_order, id', [req.params.id]) });
+  } catch (e) { next(e); }
+});
+router.post('/products/:id/variants', authRequired, requirePermission('products.manage'), (req, res, next) => {
+  try {
+    const p = get('SELECT id FROM products WHERE id = ? AND deleted_at IS NULL', [req.params.id]);
+    if (!p) throw notFound('Product');
+    const d = z.object({
+      name_ar: z.string().min(1), name_en: z.string().optional(), sku: z.string().optional(),
+      model: z.string().optional(), configuration: z.string().optional(), spec_summary: z.string().optional(),
+      status: z.enum(['active', 'inactive']).default('active'), sort_order: z.number().int().default(0),
+    }).parse(req.body);
+    const id = masterProducts.insertVariant(req.params.id, d);
+    audit(req.user.id, 'product.variant.create', 'product', req.params.id, null, d, req.ip);
+    res.status(201).json({ data: get('SELECT * FROM product_variants WHERE id = ?', [id]) });
+  } catch (e) { next(e); }
+});
+
+// ── Relations (compatible / alternative / superseded / accessory) ───────────
+router.get('/products/:id/relations', (req, res, next) => {
+  try {
+    res.json({ data: masterProducts.relationsFor(req.params.id) });
+  } catch (e) { next(e); }
+});
+router.post('/products/:id/relations', authRequired, requirePermission('products.manage'), (req, res, next) => {
+  try {
+    const { related_product_id, relation } = z.object({
+      related_product_id: z.number().int(), relation: z.enum(masterProducts.RELATIONS),
+    }).parse(req.body);
+    const id = masterProducts.addRelation(req.params.id, related_product_id, relation, req.user.id);
+    res.status(201).json({ data: { id } });
+  } catch (e) { next(e); }
+});
+router.delete('/products/:id/relations/:relationId', authRequired, requirePermission('products.manage'), (req, res, next) => {
+  try {
+    const { changes } = run('DELETE FROM product_relations WHERE id = ? AND product_id = ?', [req.params.relationId, req.params.id]);
+    if (!changes) throw notFound('Relation');
+    audit(req.user.id, 'product.relation.remove', 'product', req.params.id, null, { relation_id: req.params.relationId }, req.ip);
+    res.json({ data: { ok: true } });
+  } catch (e) { next(e); }
+});
+
+// ── Admin review queue ──────────────────────────────────────────────────────
+router.get('/admin/products/review-queue', authRequired, requirePermission('products.review'), (req, res) => {
+  const { page, limit } = pagination(req);
+  const status = ['review', 'rejected', 'approved', 'draft'].includes(req.query.status) ? req.query.status : 'review';
+  const total = query('SELECT COUNT(*) AS c FROM products WHERE review_status = ? AND deleted_at IS NULL', [status])[0].c;
+  const rows = query(
+    `SELECT p.id, p.sku, p.name_ar, p.name_en, p.review_status, p.status, p.review_note,
+            p.submitted_at, p.reviewed_at, p.created_by, u.full_name AS author,
+            t.name_ar AS taxonomy_ar
+       FROM products p
+       LEFT JOIN users u ON u.id = p.created_by
+       LEFT JOIN taxonomy_nodes t ON t.id = p.taxonomy_node_id
+      WHERE p.review_status = ? AND p.deleted_at IS NULL
+      ORDER BY p.submitted_at DESC, p.id DESC LIMIT ? OFFSET ?`,
+    [status, limit, (page - 1) * limit],
+  );
+  paged(res, rows, total, page, limit);
 });
 
 // Offers (supply) — independent of services; add-ons optional

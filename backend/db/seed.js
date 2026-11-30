@@ -62,12 +62,16 @@ async function main() {
     ['reports.view', 'عرض التقارير', 'View reports'],
     ['audit.view', 'عرض سجل العمليات', 'View audit log'],
     ['settings.manage', 'إدارة الإعدادات', 'Manage settings'],
+    // Approving a master product is a distinct authority from editing it: a
+    // reviewer decides what the public catalog shows, and the route refuses a
+    // self-approval, so this must not be bundled into products.manage.
+    ['products.review', 'مراجعة واعتماد المنتجات', 'Review and approve master products'],
   ];
   for (const [key, ar, en] of perms)
     upsert('INSERT INTO permissions (key, name_ar, name_en) VALUES (?,?,?)', [key, ar, en]);
   const rolePerms = {
     super_admin: perms.map(p => p[0]),
-    staff: ['taxonomy.manage', 'products.manage', 'offers.manage', 'services.manage', 'reports.view'],
+    staff: ['taxonomy.manage', 'products.manage', 'offers.manage', 'services.manage', 'reports.view', 'products.review'],
     factory: [], supplier: ['offers.manage'], installer: ['services.manage'], logistics: ['services.manage'], freelancer: ['services.manage'], buyer: [],
   };
   for (const [role, list] of Object.entries(rolePerms)) {

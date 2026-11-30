@@ -5,6 +5,7 @@ const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const fmt = (n) => Number(n || 0).toLocaleString('en-EG');
 const state = {
+  reviewStatus: 'review',
   user: JSON.parse(localStorage.getItem('ix_admin_user') || 'null'),
   token: localStorage.getItem('ix_admin_token') || null,
   refresh: localStorage.getItem('ix_admin_refresh') || null,
@@ -43,7 +44,7 @@ function logout() {
 }
 function showLogin() { $('#loginWrap').classList.remove('hidden'); $('#shell').classList.add('hidden'); }
 function showShell() { $('#loginWrap').classList.add('hidden'); $('#shell').classList.remove('hidden'); $('#adminName').textContent = state.user ? state.user.full_name : ''; renderNav(); render(); }
-const NAV = [['dashboard','📊 لوحة المؤشرات'],['users','👥 المستخدمون'],['companies','🏢 الشركات'],['taxonomy','🗂️ التصنيفات'],['products','📦 المنتجات'],['rfqs','📋 طلبات الأسعار'],['orders','🧾 الطلبات'],['audit','📜 سجل العمليات'],['reports','📈 التقارير'],['settings','⚙️ الإعدادات']];
+const NAV = [['dashboard','📊 لوحة المؤشرات'],['users','👥 المستخدمون'],['companies','🏢 الشركات'],['taxonomy','🗂️ التصنيفات'],['products','📦 المنتجات'],['review','🔍 مراجعة المنتجات'],['rfqs','📋 طلبات الأسعار'],['orders','🧾 الطلبات'],['audit','📜 سجل العمليات'],['reports','📈 التقارير'],['settings','⚙️ الإعدادات']];
 function renderNav() {
   $('#sideNav').innerHTML = NAV.map(([k, label]) => `<button data-nav="${k}" class="${state.view === k ? 'active' : ''}"><span>${label}</span></button>`).join('');
   document.querySelectorAll('[data-nav]').forEach(b => b.addEventListener('click', () => { state.view = b.dataset.nav; state.page = 1; renderNav(); render(); }));
@@ -65,6 +66,7 @@ async function render() {
     else if (state.view === 'companies') await vCompanies(v);
     else if (state.view === 'taxonomy') await vTaxonomy(v);
     else if (state.view === 'products') await vProducts(v);
+    else if (state.view === 'review') await vReview(v);
     else if (state.view === 'rfqs') await vRfqs(v);
     else if (state.view === 'orders') await vOrders(v);
     else if (state.view === 'audit') await vAudit(v);
@@ -125,10 +127,58 @@ async function vTaxonomy(v) {
 }
 async function vProducts(v) {
   const p = await api('GET', `/products?page=${state.page}&limit=20`);
-  v.innerHTML = `<table><thead><tr><th>#</th><th>SKU</th><th>الاسم</th><th>العلامة</th><th>الحالة</th></tr></thead><tbody>
-    ${p.data.map(x => `<tr><td>${x.id}</td><td>${esc(x.sku)}</td><td>${esc(x.name_ar)}</td><td>${esc(x.brand_name || '')}</td><td>${badge(x.status)}</td></tr>`).join('') || '<tr><td colspan="5">لا توجد نتائج</td></tr>'}
+  v.innerHTML = `<table><thead><tr><th>#</th><th>SKU</th><th>الاسم</th><th>العلامة</th><th>النشر</th><th>المراجعة</th></tr></thead><tbody>
+    ${p.data.map(x => `<tr><td>${x.id}</td><td>${esc(x.sku)}</td><td>${esc(x.name_ar)}</td><td>${esc(x.brand_name || '')}</td><td>${badge(x.status)}</td><td>${badge(x.review_status || 'draft')}</td></tr>`).join('') || '<tr><td colspan="6">لا توجد نتائج</td></tr>'}
     </tbody></table>${pager(p.total)}`;
   bindPager();
+}
+
+// Master-product review queue. Every button here calls the API and re-renders
+// from the server's answer; nothing is optimistic or faked.
+async function vReview(v) {
+  const status = state.reviewStatus || 'review';
+  const r = await api('GET', `/admin/products/review-queue?status=${status}&limit=20&page=${state.page}`);
+  const tabs = [['review','قيد المراجعة'],['rejected','مرفوضة'],['approved','معتمدة'],['draft','مسودات']];
+  v.innerHTML = `<div class="toolbar">${tabs.map(([k, label]) =>
+      `<button class="btn btn-sm ${k === status ? 'btn-primary' : 'btn-ghost'}" data-rstatus="${k}">${label}</button>`).join('')}</div>
+    <table><thead><tr><th>#</th><th>SKU</th><th>الاسم</th><th>التصنيف</th><th>المُرسِل</th><th>الحالة</th><th></th></tr></thead><tbody>
+    ${r.data.map(x => `<tr>
+      <td>${x.id}</td><td>${esc(x.sku)}</td><td>${esc(x.name_ar)}</td>
+      <td>${esc(x.taxonomy_ar || '')}</td><td>${esc(x.author || '')}</td>
+      <td>${badge(x.review_status)}${x.review_note ? `<div class="meta">${esc(x.review_note)}</div>` : ''}</td>
+      <td>${x.review_status === 'review'
+        ? `<button class="btn btn-primary btn-sm" data-approve="${x.id}">اعتماد</button>
+           <button class="btn btn-danger btn-sm" data-reject="${x.id}">رفض</button>`
+        : x.review_status === 'rejected'
+          ? `<button class="btn btn-ghost btn-sm" data-resubmit="${x.id}">إعادة للإرسال</button>`
+          : ''}</td></tr>`).join('') || '<tr><td colspan="7">لا توجد عناصر</td></tr>'}
+    </tbody></table>${pager(r.total)}`;
+
+  v.querySelectorAll('[data-rstatus]').forEach(b => b.addEventListener('click', () => {
+    state.reviewStatus = b.dataset.rstatus; state.page = 1; render();
+  }));
+  bindPager();
+
+  v.querySelectorAll('[data-approve]').forEach(b => b.addEventListener('click', async () => {
+    try {
+      await api('POST', `/products/${b.dataset.approve}/review`, { decision: 'approve' });
+      toast('تم الاعتماد'); render();
+    } catch (e) { toast(e.message, true); }
+  }));
+  v.querySelectorAll('[data-reject]').forEach(b => b.addEventListener('click', async () => {
+    const note = prompt('سبب الرفض (مطلوب):');
+    if (!note) return;
+    try {
+      await api('POST', `/products/${b.dataset.reject}/review`, { decision: 'reject', note });
+      toast('تم الرفض'); render();
+    } catch (e) { toast(e.message, true); }
+  }));
+  v.querySelectorAll('[data-resubmit]').forEach(b => b.addEventListener('click', async () => {
+    try {
+      await api('POST', `/products/${b.dataset.resubmit}/submit`, {});
+      toast('أُعيد للإرسال'); render();
+    } catch (e) { toast(e.message, true); }
+  }));
 }
 async function vRfqs(v) {
   const r = await api('GET', `/rfqs?page=${state.page}&limit=20`);
