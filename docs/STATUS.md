@@ -2,8 +2,8 @@
 
 **Last updated:** 2026-11-27 (Phase 3 — RFQ depth)
 **Branch of record:** `arena/0ea29feb-industrix-mobile-app-flutter`
-**Commit of record:** `aa0ac0b` on the branch
-**CI evidence of record:** run **`46549212312`** at `aa0ac0b` — **all four jobs
+**Commit of record:** `24697dd` on the branch
+**CI evidence of record:** run **`46550043506`** at `24697dd` — **all four jobs
 green** (Backend SQLite + PostgreSQL parity · Backend on a real PostgreSQL 16
 service · Docker build/boot/fail-closed · Flutter analyze + tests + APK).
 **Local test evidence:** `npm test` **297/297**, `npm run test:pg` **179/179**
@@ -40,6 +40,7 @@ Every marketplace commit has its own green run:
 | `fa18f3d` | `46521656807` | 4/4 — the docs commit, verified rather than assumed |
 | `bcb806c` | `46548299827` | backend 3/3 green; Flutter red — the widget test tapped below the fold |
 | `aa0ac0b` | `46549212312` | 4/4 — the fix, plus CI now emits the full exception block |
+| `24697dd` | `46550043506` | 4/4 — the docs commit, verified rather than assumed |
 
 > **Correction of an earlier entry in this file.** It said CI had not run on the
 > marketplace work. That was wrong: the workflows fire on every push and the runs
