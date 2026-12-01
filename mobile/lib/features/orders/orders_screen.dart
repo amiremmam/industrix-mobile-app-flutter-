@@ -9,6 +9,7 @@ import '../finance/finance_sheet.dart';
 import '../messages/threads_sheet.dart';
 import 'service_orders_sheet.dart';
 import 'shipment_legs_sheet.dart';
+import '../disputes/disputes_sheet.dart';
 
 class OrdersScreen extends StatefulWidget {
   const OrdersScreen({super.key, this.api});
@@ -174,6 +175,14 @@ class _OrdersScreenState extends State<OrdersScreen> {
           _row(AppStrings.get('grand', locale), money(o['grand_total'], (o['currency'] ?? 'EGP').toString()), bold: true),
           if (loading) const Padding(padding: EdgeInsets.only(top: 12), child: LinearProgressIndicator()),
           if (!loading) ...[
+            TextButton.icon(
+              icon: const Icon(Icons.gavel_outlined),
+              label: Text(AppStrings.get('myDisputes', locale)),
+              onPressed: () => showModalBottomSheet<void>(
+                context: ctx, isScrollControlled: true,
+                builder: (_) => DisputesSheet(api: widget.api ?? ApiClient(), orderId: (o['id'] as num).toInt()),
+              ),
+            ),
             const Divider(height: 24),
             Text(AppStrings.get('shipment', locale), style: Theme.of(ctx).textTheme.titleMedium),
             const SizedBox(height: 8),

@@ -103,11 +103,13 @@ function saveProfile(companyId, d, actorUserId, reqIp) {
   if (d.availability !== undefined && !AVAILABILITY.includes(d.availability)) {
     throw badRequest(`availability must be one of ${AVAILABILITY.join(', ')}`);
   }
-  if (d.min_qty != null && d.max_qty != null && Number(d.min_qty) > Number(d.max_qty)) {
-    throw badRequest('min_qty cannot exceed max_qty');
-  }
   return transaction(() => {
     const before = get('SELECT * FROM supplier_interest_profiles WHERE company_id = ?', [companyId]);
+    const effectiveMin = d.min_qty !== undefined ? d.min_qty : before?.min_qty;
+    const effectiveMax = d.max_qty !== undefined ? d.max_qty : before?.max_qty;
+    if (effectiveMin != null && effectiveMax != null && Number(effectiveMin) > Number(effectiveMax)) {
+      throw badRequest('min_qty cannot exceed max_qty');
+    }
 
     // Validate the taxonomy/geography ids BEFORE writing anything: a bad id must
     // not leave a half-applied profile behind.
@@ -132,10 +134,10 @@ function saveProfile(companyId, d, actorUserId, reqIp) {
     }
 
     const fields = {
-      min_qty: d.min_qty ?? before?.min_qty ?? null,
-      max_qty: d.max_qty ?? before?.max_qty ?? null,
-      monthly_capacity: d.monthly_capacity ?? before?.monthly_capacity ?? null,
-      lead_days: d.lead_days ?? before?.lead_days ?? null,
+      min_qty: d.min_qty !== undefined ? d.min_qty : (before?.min_qty ?? null),
+      max_qty: d.max_qty !== undefined ? d.max_qty : (before?.max_qty ?? null),
+      monthly_capacity: d.monthly_capacity !== undefined ? d.monthly_capacity : (before?.monthly_capacity ?? null),
+      lead_days: d.lead_days !== undefined ? d.lead_days : (before?.lead_days ?? null),
       provides_shipping: boolOr(d.provides_shipping, before?.provides_shipping, 0),
       provides_installation: boolOr(d.provides_installation, before?.provides_installation, 0),
       provides_maintenance: boolOr(d.provides_maintenance, before?.provides_maintenance, 0),

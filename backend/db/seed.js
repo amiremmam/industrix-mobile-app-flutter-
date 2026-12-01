@@ -59,6 +59,7 @@ async function main() {
     ['products.manage', 'إدارة المنتجات', 'Manage products'],
     ['offers.manage', 'إدارة العروض', 'Manage offers'],
     ['services.manage', 'إدارة الخدمات', 'Manage services'],
+    ['content.moderate', 'إشراف على المحتوى', 'Moderate user-generated content'],
     ['reports.view', 'عرض التقارير', 'View reports'],
     ['audit.view', 'عرض سجل العمليات', 'View audit log'],
     ['settings.manage', 'إدارة الإعدادات', 'Manage settings'],
@@ -87,7 +88,7 @@ async function main() {
     super_admin: perms.map(p => p[0]),
     // Staff may SEE financial obligations; releasing or refunding them is an
     // owner-level action and is not granted here.
-    staff: ['taxonomy.manage', 'products.manage', 'offers.manage', 'services.manage', 'reports.view', 'products.review', 'finance.view'],
+    staff: ['content.moderate', 'taxonomy.manage', 'products.manage', 'offers.manage', 'services.manage', 'reports.view', 'products.review', 'finance.view'],
     factory: [], supplier: ['offers.manage'],
     // An installer and a freelancer may provide services; a logistics company may
     // operate a hub. These are distinct authorities from services.manage, which is

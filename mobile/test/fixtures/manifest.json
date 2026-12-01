@@ -62,6 +62,7 @@
     "keys": [
       "average",
       "count",
+      "hidden_count",
       "ratings"
     ]
   },

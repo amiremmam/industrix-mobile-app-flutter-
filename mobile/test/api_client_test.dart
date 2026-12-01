@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:typed_data';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -68,6 +69,32 @@ void main() {
     expect(calls, 2);
     expect(await store.read('ix_token'), 'fresh');
     expect(await store.read('ix_refresh'), 'refresh-2');
+  });
+
+  test('multipart upload is rebuilt and authenticated after token refresh', () async {
+    final store = MemoryTokenStore({'ix_token': 'expired', 'ix_refresh': 'refresh-1', 'ix_api_base': 'https://s.test'});
+    final attempts = <String>[];
+    final api = ApiClient(store: store, client: MockClient((req) async {
+      if (req.url.path.endsWith('/auth/refresh')) {
+        return http.Response(jsonEncode({'data': {'accessToken': 'fresh', 'refreshToken': 'refresh-2'}}),
+          200, headers: _json);
+      }
+      expect(req.method, 'POST');
+      expect(req.url.path, '/api/v1/files');
+      expect(req.headers['content-type']?.toLowerCase(), contains('multipart/form-data'));
+      expect(req.body, contains('filename="evidence.pdf"'));
+      expect(req.body, contains('application/pdf'));
+      expect(req.body, contains('%PDF-1.4 fixture'));
+      final auth = req.headers['Authorization'] ?? '';
+      attempts.add(auth);
+      return auth == 'Bearer fresh'
+        ? http.Response(jsonEncode({'data': {'id': 19}}), 201, headers: _json)
+        : http.Response(jsonEncode({'error': {'message': 'expired'}}), 401, headers: _json);
+    }));
+    final result = await api.uploadFile('/files', bytes: Uint8List.fromList(utf8.encode('%PDF-1.4 fixture')),
+      filename: 'evidence.pdf', mimeType: 'application/pdf');
+    expect((result as Map)['id'], 19);
+    expect(attempts, ['Bearer expired', 'Bearer fresh']);
   });
 
   test('API errors surface status + message', () async {

@@ -1,4 +1,5 @@
 'use strict';
+require('./pg-isolate')('api');
 // INDUSTRIX API tests: real HTTP against an ephemeral SQLite DB.
 const { test, before, after } = require('node:test');
 const assert = require('node:assert/strict');
@@ -73,6 +74,10 @@ test('catalog: search, taxonomy, brands, geo', async () => {
   const t = await call('GET', '/taxonomy/nodes?scheme=product');
   assert.equal(t.status, 200);
   assert.ok(t.json.data.length > 0);
+  const roots = await call('GET', '/taxonomy/nodes?scheme=product&parent_id=null');
+  assert.equal(roots.status, 200);
+  assert.ok(roots.json.data.length > 0);
+  assert.ok(roots.json.data.every((node) => node.parent_id === null));
   // Brands used to return the whole table (271+) in one response, which was a
   // single-request dump. It is paginated now: one page, no more. The count itself
   // is what made it harvestable, so the assertion follows the new contract.
@@ -140,4 +145,24 @@ test('admin stats are real counts', async () => {
   assert.ok(s.json.data.products >= 4);
   assert.ok(s.json.data.rfqs >= 1);
   assert.ok(s.json.data.orders >= 1);
+});
+
+test('supply offers: supplier cannot create for or list another company', async () => {
+  const supplier = await login('supplier@demo.local', 'Supplier123!');
+  const other = await login('factory@demo.local', 'Factory123!');
+  const me = (await call('GET', '/me', null, supplier.accessToken)).json.data;
+  const their = (await call('GET', '/me', null, other.accessToken)).json.data;
+  const myCompany = me.companies[0].id;
+  const otherCompany = their.companies[0].id;
+  const products = await call('GET', '/products?limit=1');
+  const productId = products.json.data[0].id;
+  const own = await call('POST', '/offers', { company_id: myCompany, product_id: productId, price: 55 }, supplier.accessToken);
+  assert.equal(own.status, 201, JSON.stringify(own.json));
+  const foreign = await call('POST', '/offers', { company_id: otherCompany, product_id: productId, price: 1 }, supplier.accessToken);
+  assert.equal(foreign.status, 404, JSON.stringify(foreign.json));
+  const list = await call('GET', `/companies/${myCompany}/offers`, null, supplier.accessToken);
+  assert.equal(list.status, 200, JSON.stringify(list.json));
+  assert.ok(list.json.data.some(o => Number(o.id) === Number(own.json.data.id)));
+  const forbiddenList = await call('GET', `/companies/${otherCompany}/offers`, null, supplier.accessToken);
+  assert.equal(forbiddenList.status, 404, JSON.stringify(forbiddenList.json));
 });

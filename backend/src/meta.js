@@ -18,7 +18,7 @@
 // exist as far as generation is concerned. test/phase0.test.js now asserts that this
 // list and the mounts in app.js agree.
 const ROUTE_MODULES = [
-  'catalog', 'trading', 'admin', 'ratings', 'interests', 'auth', 'meta', 'services', 'hubs', 'finance', 'comms',
+  'catalog', 'trading', 'admin', 'ratings', 'interests', 'auth', 'meta', 'services', 'hubs', 'finance', 'comms', 'moderation',
 ];
 
 /** Every path a router module registers, with its methods. */

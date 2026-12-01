@@ -71,6 +71,12 @@
       "enabled": false,
       "source": "default",
       "description": "Conversations linked to a business entity"
+    },
+    {
+      "key": "moderation.enabled",
+      "enabled": false,
+      "source": "default",
+      "description": "Moderator decisions on reported content (hid / restored)"
     }
   ]
 }

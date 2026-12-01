@@ -15,11 +15,17 @@ class ApiRoutes {
     '/admin/disputes',
     '/admin/feature-flags',
     '/admin/feature-flags/:key',
+    '/admin/hub-stock',
+    '/admin/integrity/companies/:id',
+    '/admin/integrity/ratings',
     '/admin/jobs/deadline-sweep',
+    '/admin/moderation/decisions',
     '/admin/notifications',
     '/admin/notifications/failed',
     '/admin/operations',
     '/admin/products/review-queue',
+    '/admin/reports',
+    '/admin/reports/:id',
     '/admin/reports/geo',
     '/admin/reports/sectors',
     '/admin/stats',
@@ -39,6 +45,7 @@ class ApiRoutes {
     '/companies/:id',
     '/companies/:id/interests',
     '/companies/:id/interests/preview',
+    '/companies/:id/offers',
     '/companies/:id/ratings',
     '/companies/:id/verify',
     '/conversations',
@@ -81,6 +88,7 @@ class ApiRoutes {
     '/me',
     '/meta/flags',
     '/meta/routes',
+    '/moderation/:kind/:id',
     '/notifications',
     '/notifications/:id/read',
     '/notifications/read-all',
@@ -112,6 +120,8 @@ class ApiRoutes {
     '/quotes/:id/revise',
     '/quotes/:id/versions',
     '/quotes/:id/withdraw',
+    '/reports',
+    '/reports/:id',
     '/rfqs',
     '/rfqs/:id',
     '/rfqs/:id/clarifications',
@@ -144,6 +154,6 @@ class ApiRoutes {
   ];
 
   /// Every METHOD path pair, which is the granularity the server registers at.
-  static const int methodRegistrations = 154;
-  static const int distinctPaths = 131;
+  static const int methodRegistrations = 165;
+  static const int distinctPaths = 141;
 }

@@ -49,6 +49,9 @@ app.use(helmet({
         },
       }
     : false,
+  // The sandbox preview is embedded cross-origin. This opt-in is ignored in
+  // production, which retains Helmet's SAMEORIGIN frame protection.
+  frameguard: !isProd && process.env.ALLOW_PREVIEW_FRAME === '1' ? false : { action: 'sameorigin' },
   crossOriginEmbedderPolicy: false,
 }));
 
@@ -141,6 +144,7 @@ app.use('/api/v1', require('./routes/services'));
 app.use('/api/v1', require('./routes/hubs'));
 app.use('/api/v1', require('./routes/finance'));
 app.use('/api/v1', require('./routes/comms'));
+app.use('/api/v1', require('./routes/moderation'));
 
 // Static clients (web platform + admin dashboard)
 const root = path.join(__dirname, '..', '..');

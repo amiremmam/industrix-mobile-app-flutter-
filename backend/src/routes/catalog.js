@@ -31,7 +31,8 @@ router.get('/taxonomy/nodes', (req, res) => {
   const { scheme, parent_id, q } = req.query;
   const where = []; const params = [];
   if (scheme) { where.push('t.scheme_id = (SELECT id FROM taxonomy_schemes WHERE key = ?)'); params.push(scheme); }
-  if (parent_id !== undefined && parent_id !== '') { where.push('t.parent_id = ?'); params.push(parent_id === 'null' ? null : Number(parent_id)); }
+  if (parent_id === 'null') where.push('t.parent_id IS NULL');
+  else if (parent_id !== undefined && parent_id !== '') { where.push('t.parent_id = ?'); params.push(Number(parent_id)); }
   if (q) { const l = `%${q}%`; where.push('(t.name_ar LIKE ? OR t.name_en LIKE ? OR t.code LIKE ?)'); params.push(l, l, l); }
   const w = where.length ? 'WHERE ' + where.join(' AND ') : '';
   res.json({ data: query(`SELECT t.* FROM taxonomy_nodes t ${w} ORDER BY t.sort_order, t.id LIMIT 500`, params) });
@@ -275,9 +276,35 @@ const offerSchema = z.object({
   tiers: z.array(z.object({ min_qty: z.number().int().min(1), price: z.number().nonnegative() })).optional(),
   add_ons: z.array(z.object({ kind: z.string().min(1), price: z.number().nonnegative().optional(), currency: z.string().length(3).default('EGP'), scope: z.string().optional() })).optional(),
 });
+function assertOfferCompany(req, companyId) {
+  if (req.roles.includes('super_admin')) {
+    if (!get('SELECT id FROM companies WHERE id = ? AND deleted_at IS NULL', [companyId])) throw notFound('Company');
+    return;
+  }
+  if (!get(`SELECT c.id FROM companies c JOIN company_members m ON m.company_id = c.id
+            WHERE c.id = ? AND m.user_id = ? AND c.deleted_at IS NULL`, [companyId, req.user.id])) throw notFound('Company');
+}
+
+// A supplier console lists only offers for its own company. This is separate
+// from the public product detail, which returns only active offers.
+router.get('/companies/:id/offers', authRequired, requirePermission('offers.manage'), (req, res, next) => {
+  try {
+    const companyId = Number(req.params.id);
+    if (!Number.isInteger(companyId) || companyId <= 0) throw notFound('Company');
+    assertOfferCompany(req, companyId);
+    const { page, limit, offset } = pagination(req);
+    const rows = query(`SELECT o.*, p.name_ar AS product_name_ar, p.name_en AS product_name_en
+      FROM supply_offers o JOIN products p ON p.id = o.product_id
+      WHERE o.company_id = ? ORDER BY o.id DESC LIMIT ? OFFSET ?`, [companyId, limit, offset]);
+    const total = Number(get('SELECT COUNT(*) AS n FROM supply_offers WHERE company_id = ?', [companyId]).n);
+    return paged(res, rows, total, page, limit);
+  } catch (e) { next(e); }
+});
+
 router.post('/offers', authRequired, requirePermission('offers.manage'), validate(offerSchema), (req, res, next) => {
   try {
     const d = req.validated;
+    assertOfferCompany(req, d.company_id);
     const { transaction } = require('../db');
     const id = transaction(() => {
       const { id: oid } = run(`INSERT INTO supply_offers (company_id, product_id, price, currency, unit_id, moq, stock_qty, lead_days, warranty, payment_terms, valid_until, delivery_place, status)

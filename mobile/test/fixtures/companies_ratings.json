@@ -2,6 +2,7 @@
   "data": {
     "ratings": [],
     "average": null,
-    "count": 0
+    "count": 0,
+    "hidden_count": 0
   }
 }

@@ -41,6 +41,10 @@ const DEFAULTS = {
   'rfq.negotiation': { enabled: false, description: 'Clarifications, quote versions and negotiation history' },
   'finance.settlement': { enabled: false, description: 'Commission policies, obligations and settlements (records only; no money moves)' },
   'comms.threads': { enabled: false, description: 'Conversations linked to a business entity' },
+  // Phase 6. Filing a report is open to everyone and harmless; acting on one is what this
+  // gate covers. Default OFF so a deployment that has not staffed moderation does not
+  // accumulate decisions nobody reviewed.
+  'moderation.enabled': { enabled: false, description: 'Moderator decisions on reported content (hid / restored)' },
 };
 
 function isKnown(key) { return Object.prototype.hasOwnProperty.call(DEFAULTS, key); }

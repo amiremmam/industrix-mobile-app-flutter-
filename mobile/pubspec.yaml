@@ -12,6 +12,8 @@ dependencies:
   flutter_localizations:
     sdk: flutter
   http: ^1.2.1
+  http_parser: ^4.0.2
+  file_picker: ^8.1.7
   shared_preferences: ^2.2.3
   flutter_secure_storage: ^9.2.2
   # Firebase Authentication owns accounts and credentials; Crashlytics and

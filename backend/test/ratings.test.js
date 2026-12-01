@@ -28,8 +28,6 @@ process.env.UPLOAD_DIR = path.join(tmp, 'uploads');
 process.env.RATE_LIMIT_SIGNUP = '500';
 process.env.RATE_LIMIT_WRITE = '500';
 process.env.RATE_LIMIT_LOGIN = '500';
-delete process.env.DATABASE_URL;
-delete process.env.PGLITE;
 
 let server; let base; let db; let seq = 0;
 const A = {}; // buyer + supplier + a third company
@@ -81,6 +79,9 @@ before(async () => {
   A.buyer = await newActor('factory', 'factory');
   A.supplier = await newActor('supplier', 'supplier');
   A.outsider = await newActor('factory', 'factory');
+  const login = await call('POST', '/auth/login', { identifier: 'admin@industrix.local', password: 'Admin123!' });
+  assert.equal(login.status, 200, JSON.stringify(login.json));
+  A.admin = { token: login.json.data.accessToken };
 });
 
 after(() => {
@@ -321,13 +322,21 @@ test('dispute: the transition map is enforced and every step is audited', async 
   const toOpen = await call('PATCH', `/disputes/${disputeId}/status`, { status: 'open' }, A.buyer.token);
   assert.equal(toOpen.status, 409, JSON.stringify(toOpen.json));
 
-  const review = await call('PATCH', `/disputes/${disputeId}/status`, { status: 'under_review' }, A.buyer.token);
+  // Only an administrator can start review or resolve; a company cannot
+  // manufacture an adjudication or inject its own purported resolution.
+  const deniedReview = await call('PATCH', `/disputes/${disputeId}/status`, { status: 'under_review' }, A.buyer.token);
+  assert.equal(deniedReview.status, 403, JSON.stringify(deniedReview.json));
+  const deniedResolve = await call('PATCH', `/disputes/${disputeId}/status`, { status: 'resolved', resolution: 'fabricated' }, A.buyer.token);
+  assert.equal(deniedResolve.status, 403, JSON.stringify(deniedResolve.json));
+  assert.equal(db.get('SELECT COUNT(*) c FROM dispute_events WHERE dispute_id = ?', [disputeId]).c, 1);
+
+  const review = await call('PATCH', `/disputes/${disputeId}/status`, { status: 'under_review' }, A.admin.token);
   assert.equal(review.status, 200, JSON.stringify(review.json));
-  const resolved = await call('PATCH', `/disputes/${disputeId}/status`, { status: 'resolved', resolution: 'Refunded shipping' }, A.buyer.token);
+  const resolved = await call('PATCH', `/disputes/${disputeId}/status`, { status: 'resolved', resolution: 'Refunded shipping' }, A.admin.token);
   assert.equal(resolved.status, 200, JSON.stringify(resolved.json));
 
-  // A resolved dispute is terminal.
-  const reopen = await call('PATCH', `/disputes/${disputeId}/status`, { status: 'under_review' }, A.buyer.token);
+  // A resolved dispute is terminal even for an administrator.
+  const reopen = await call('PATCH', `/disputes/${disputeId}/status`, { status: 'under_review' }, A.admin.token);
   assert.equal(reopen.status, 409, JSON.stringify(reopen.json));
 
   const view = await call('GET', `/disputes/${disputeId}`, null, A.buyer.token);
@@ -346,4 +355,61 @@ test('dispute: an outsider cannot read or move a dispute', async () => {
   assert.equal(read.status, 404, JSON.stringify(read.json));
   const move = await call('PATCH', `/disputes/${disputeId}/status`, { status: 'under_review' }, A.outsider.token);
   assert.equal(move.status, 404, JSON.stringify(move.json));
+});
+
+test('dispute list: only the opening company sees its dispute; outsiders get 404', async () => {
+  const id = await orderAt('shipped');
+  const opened = await call('POST', `/orders/${id}/disputes`, { reason: 'Damaged goods' }, A.buyer.token);
+  assert.equal(opened.status, 201, JSON.stringify(opened.json));
+  const buyer = await call('GET', `/orders/${id}/disputes`, null, A.buyer.token);
+  assert.equal(buyer.status, 200);
+  assert.deepEqual(buyer.json.data.map(d => Number(d.id)), [Number(opened.json.data.id)]);
+  const supplier = await call('GET', `/orders/${id}/disputes`, null, A.supplier.token);
+  assert.equal(supplier.status, 200);
+  assert.deepEqual(supplier.json.data, []);
+  const outsider = await call('GET', `/orders/${id}/disputes`, null, A.outsider.token);
+  assert.equal(outsider.status, 404);
+  const anonymous = await call('GET', `/orders/${id}/disputes`, null, null);
+  assert.equal(anonymous.status, 401);
+});
+
+
+test('dispute: opener may withdraw but cannot supply an administrative resolution', async () => {
+  const id = await orderAt('shipped');
+  const opened = await call('POST', `/orders/${id}/disputes`, { reason: 'Wrong item' }, A.buyer.token);
+  const disputeId = opened.json.data.id;
+  const withdrawn = await call('PATCH', `/disputes/${disputeId}/status`,
+    { status: 'rejected', resolution: 'Admin found supplier guilty' }, A.buyer.token);
+  assert.equal(withdrawn.status, 200, JSON.stringify(withdrawn.json));
+  assert.equal(withdrawn.json.data.status, 'rejected');
+  assert.equal(withdrawn.json.data.resolution, null);
+  assert.equal(withdrawn.json.data.history.at(-1).note, 'withdrawn by opener');
+});
+
+test('rating: cancelled orders cannot be rated by either party', async () => {
+  const id = await orderAt('confirmed');
+  const cancelled = await call('PATCH', `/orders/${id}/status`, { status: 'cancelled' }, A.buyer.token);
+  assert.equal(cancelled.status, 200, JSON.stringify(cancelled.json));
+  for (const actor of [A.buyer, A.supplier]) {
+    const attempt = await call('POST', `/orders/${id}/rating`, { rating: 5 }, actor.token);
+    assert.equal(attempt.status, 409, JSON.stringify(attempt.json));
+    assert.match(attempt.json.error.message, /completed/i);
+  }
+  assert.equal(Number(db.get('SELECT COUNT(*) c FROM order_ratings WHERE order_id = ?', [id]).c), 0);
+});
+
+test('dispute: reports.view staff capability does not grant adjudication', async () => {
+  const id = await orderAt('shipped');
+  const opened = await call('POST', `/orders/${id}/disputes`, { reason: 'Incorrect goods' }, A.buyer.token);
+  const user = db.get('SELECT id FROM users WHERE email = ?', [A.buyer.email]);
+  const staff = db.get("SELECT id FROM roles WHERE key = 'staff'");
+  db.run('INSERT INTO user_roles (user_id, role_id) VALUES (?, ?)', [user.id, staff.id]);
+  try {
+    const result = await call('PATCH', `/disputes/${opened.json.data.id}/status`,
+      { status: 'under_review' }, A.buyer.token);
+    assert.equal(result.status, 403, JSON.stringify(result.json));
+    assert.equal(db.get('SELECT status FROM disputes WHERE id = ?', [opened.json.data.id]).status, 'open');
+  } finally {
+    db.run('DELETE FROM user_roles WHERE user_id = ? AND role_id = ?', [user.id, staff.id]);
+  }
 });

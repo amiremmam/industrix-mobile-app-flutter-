@@ -22,8 +22,6 @@ process.env.UPLOAD_DIR = path.join(tmp, 'uploads');
 process.env.RATE_LIMIT_SIGNUP = '500';
 process.env.RATE_LIMIT_WRITE = '500';
 process.env.RATE_LIMIT_LOGIN = '500';
-delete process.env.DATABASE_URL;
-delete process.env.PGLITE;
 
 let server; let base; let db; let seq = 0;
 const A = {};
@@ -554,4 +552,23 @@ test('flag off: hub consolidation refuses to create receipts and the directory s
   assert.equal(dir.status, 200);
   assert.deepEqual(dir.json.data, [], 'a dark feature advertises nothing');
   await enableFlag(admin, 'hub.consolidation', true);
+});
+
+test('admin stock: cross-company inventory is restricted and reconciled', async () => {
+  const rows = db.query('SELECT id FROM hub_stock_lots ORDER BY id DESC');
+  assert.ok(rows.length >= 2, 'the lifecycle tests produced stock lots');
+  const denied = await call('GET', '/admin/hub-stock', null, A.carrier.token);
+  assert.equal(denied.status, 403);
+  const anon = await call('GET', '/admin/hub-stock', null, null);
+  assert.equal(anon.status, 401);
+  const first = await call('GET', '/admin/hub-stock?limit=1&page=1', null, A.admin);
+  const second = await call('GET', '/admin/hub-stock?limit=1&page=2', null, A.admin);
+  assert.equal(first.status, 200, JSON.stringify(first.json));
+  assert.equal(first.json.total, rows.length);
+  assert.equal(first.json.page, 1);
+  assert.equal(second.json.page, 2);
+  assert.notEqual(first.json.data[0].id, second.json.data[0].id);
+  assert.equal(typeof first.json.data[0].ledger_consistent, 'boolean');
+  assert.equal(typeof first.json.data[0].available, 'number');
+  assert.ok(first.json.data[0].hub_name_ar);
 });

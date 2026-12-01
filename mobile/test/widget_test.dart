@@ -10,6 +10,11 @@ import 'package:industrix/core/api/repositories.dart';
 import 'package:industrix/core/auth/auth_repository.dart';
 import 'package:industrix/core/storage/token_store.dart';
 import 'package:industrix/features/orders/service_orders_sheet.dart';
+import 'package:industrix/features/orders/admin_hub_stock_sheet.dart';
+import 'package:industrix/features/ratings/company_ratings_sheet.dart';
+import 'package:industrix/features/interests/interests_sheet.dart';
+import 'package:industrix/features/disputes/disputes_sheet.dart';
+import 'package:industrix/features/offers/supplier_offers_sheet.dart';
 import 'package:industrix/features/orders/shipment_legs_sheet.dart';
 import 'package:industrix/features/finance/finance_sheet.dart';
 import 'package:industrix/features/messages/threads_sheet.dart';
@@ -757,4 +762,129 @@ void _shipmentLegsSheetTests() {
     expect(texts.where((t) => t.contains('quote') || t.contains('order')).length, 2,
         reason: 'both rows must name their entity: ${texts.join(' | ')}');
   });
+
+  testWidgets('admin hub stock exposes ledger inconsistencies and paginates', (tester) async {
+    final pages = <String>[];
+    final client = MockClient((req) async {
+      expect(req.url.path, endsWith('/admin/hub-stock'));
+      final page = req.url.queryParameters['page'] ?? '1';
+      pages.add(page);
+      return http.Response(jsonEncode({
+        'data': [{
+          'id': int.parse(page), 'hub_name_ar': 'Hub', 'description': 'Lot $page',
+          'available': 3, 'ledger_consistent': page != '1',
+        }],
+        'page': int.parse(page), 'limit': 1, 'total': 2,
+      }), 200, headers: _json);
+    });
+    await tester.pumpWidget(MaterialApp(home: Scaffold(body: AdminHubStockSheet(
+      api: ApiClient(client: client, store: MemoryTokenStore()),
+    ))));
+    await tester.pumpAndSettle();
+    expect(find.text('Lot 1'), findsOneWidget);
+    expect(find.byIcon(Icons.warning_amber), findsOneWidget);
+    await tester.tap(find.text('Next'));
+    await tester.pumpAndSettle();
+    expect(find.text('Lot 2'), findsOneWidget);
+    expect(find.byIcon(Icons.check_circle_outline), findsOneWidget);
+    expect(pages, ['1', '2']);
+  });
+
+  testWidgets('company ratings do not invent an average when there are no visible ratings', (tester) async {
+    final client = MockClient((req) async {
+      expect(req.url.path, endsWith('/companies/42/ratings'));
+      return http.Response(jsonEncode({'data': {
+        'ratings': [], 'average': null, 'count': 0, 'hidden_count': 2,
+      }}), 200, headers: _json);
+    });
+    await tester.pumpWidget(MaterialApp(home: Scaffold(body: CompanyRatingsSheet(
+      companyId: 42, api: ApiClient(client: client, store: MemoryTokenStore()),
+    ))));
+    await tester.pumpAndSettle();
+    expect(find.text('Average rating: —'), findsOneWidget);
+    expect(find.text('Hidden ratings: 2'), findsOneWidget);
+    expect(find.text('No visible ratings'), findsOneWidget);
+  });
+
+  testWidgets('supplier interest updates preserve categories and service areas', (tester) async {
+    Map<String, dynamic>? sent;
+    final client = MockClient((req) async {
+      expect(req.url.path, endsWith('/companies/42/interests'));
+      if (req.method == 'PATCH') sent = jsonDecode(req.body) as Map<String, dynamic>;
+      return http.Response(jsonEncode({'data': {
+        'profile': {'accepting_requests': 1, 'availability': 'available'},
+        'taxonomy_detail': [{'name_ar': 'مضخات', 'name_en': 'Pumps'}],
+        'governorates': [{'name_ar': 'القاهرة', 'name_en': 'Cairo'}],
+      }}), 200, headers: _json);
+    });
+    await tester.pumpWidget(MaterialApp(home: Scaffold(body: InterestsSheet(
+      companyId: 42, canEdit: true, api: ApiClient(client: client, store: MemoryTokenStore()),
+    ))));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Pumps'), findsOneWidget);
+    await tester.tap(find.byType(SwitchListTile));
+    await tester.tap(find.text('Save'));
+    await tester.pumpAndSettle();
+    expect(sent, {'accepting_requests': false, 'availability': 'available'});
+  });
+
+  testWidgets('disputes show only the returned list and use the order endpoint', (tester) async {
+    final paths = <String>[];
+    final client = MockClient((req) async {
+      paths.add(req.url.path);
+      return http.Response(jsonEncode({'data': [
+        {'id': 7, 'reason': 'Late delivery', 'status': 'open'}
+      ]}), 200, headers: _json);
+    });
+    await tester.pumpWidget(MaterialApp(home: Scaffold(body: DisputesSheet(
+      orderId: 12, api: ApiClient(client: client, store: MemoryTokenStore()),
+    ))));
+    await tester.pumpAndSettle();
+    expect(paths, ['/api/v1/orders/12/disputes']);
+    expect(find.text('Late delivery'), findsOneWidget);
+    expect(find.text('open'), findsOneWidget);
+  });
+
+  testWidgets('supplier offer console requests only the selected company', (tester) async {
+    final client = MockClient((req) async {
+      expect(req.url.path, endsWith('/companies/42/offers'));
+      return http.Response(jsonEncode({'data': [{
+        'id': 5, 'product_name_ar': 'مضخة', 'product_name_en': 'Pump',
+        'price': 42, 'currency': 'EGP', 'status': 'active', 'stock_qty': 4,
+      }], 'page': 1, 'limit': 20, 'total': 1}), 200, headers: _json);
+    });
+    await tester.pumpWidget(MaterialApp(home: Scaffold(body: SupplierOffersSheet(
+      companyId: 42, api: ApiClient(client: client, store: MemoryTokenStore()),
+    ))));
+    await tester.pumpAndSettle();
+    expect(find.text('Pump'), findsOneWidget);
+    expect(find.textContaining('active'), findsOneWidget);
+  });
+
+  testWidgets('rating report sends the displayed rating id and reason', (tester) async {
+    Map<String, dynamic>? report;
+    final client = MockClient((req) async {
+      if (req.url.path.endsWith('/companies/42/ratings')) {
+        return http.Response(jsonEncode({'data': {
+          'ratings': [{'id': 9, 'rating': 2, 'comment': 'Bad'}],
+          'average': 2, 'count': 1, 'hidden_count': 0,
+        }}), 200, headers: _json);
+      }
+      expect(req.url.path, '/api/v1/reports');
+      expect(req.method, 'POST');
+      report = jsonDecode(req.body) as Map<String, dynamic>;
+      return http.Response(jsonEncode({'data': {'id': 1}}), 201, headers: _json);
+    });
+    await tester.pumpWidget(MaterialApp(home: Scaffold(body: CompanyRatingsSheet(
+      companyId: 42, api: ApiClient(client: client, store: MemoryTokenStore()),
+    ))));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byIcon(Icons.flag_outlined));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField), 'abusive comment');
+    await tester.tap(find.widgetWithText(ElevatedButton, 'Report rating'));
+    await tester.pumpAndSettle();
+    expect(report, {'target_kind': 'rating', 'target_id': 9, 'reason': 'abusive comment'});
+  });
+
 }

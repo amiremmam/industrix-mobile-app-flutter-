@@ -3,6 +3,10 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../../core/api/api_client.dart';
 import '../../core/l10n/app_strings.dart';
 import '../settings/server_settings_sheet.dart';
+import '../orders/admin_hub_stock_sheet.dart';
+import '../ratings/company_ratings_sheet.dart';
+import '../interests/interests_sheet.dart';
+import '../offers/supplier_offers_sheet.dart';
 
 class ProfileScreen extends StatefulWidget {
   const ProfileScreen({
@@ -98,9 +102,53 @@ class _ProfileScreenState extends State<ProfileScreen> {
               leading: const Icon(Icons.apartment),
               title: Text((m['name_ar'] ?? '').toString()),
               subtitle: Text('${m['type'] ?? ''} · ${m['verification_status'] ?? ''}'),
+              trailing: const Icon(Icons.star_outline),
+              onTap: m['id'] is num ? () => showModalBottomSheet<void>(
+                context: context, isScrollControlled: true,
+                builder: (_) => CompanyRatingsSheet(api: widget.api, companyId: (m['id'] as num).toInt()),
+              ) : null,
             ),
           );
         })),
+        ...(((_me?['companies'] as List?) ?? const []).where((c) =>
+            c is Map<String, dynamic> && c['type'] == 'supplier' && c['id'] is num).map((c) {
+          final company = c as Map<String, dynamic>;
+          return Column(children: [
+          Card(child: ListTile(
+            leading: const Icon(Icons.inventory_2_outlined),
+            title: Text(AppStrings.get('supplierOffers', locale)),
+            subtitle: Text((company['name_ar'] ?? '').toString()),
+            onTap: () => showModalBottomSheet<void>(
+              context: context, isScrollControlled: true,
+              builder: (_) => SupplierOffersSheet(api: widget.api, companyId: (company['id'] as num).toInt()),
+            ),
+          )),
+          Card(child: ListTile(
+            leading: const Icon(Icons.tune),
+            title: Text(AppStrings.get('supplierInterests', locale)),
+            subtitle: Text((company['name_ar'] ?? '').toString()),
+            onTap: () => showModalBottomSheet<void>(
+              context: context, isScrollControlled: true,
+              builder: (_) => InterestsSheet(
+                api: widget.api, companyId: (company['id'] as num).toInt(),
+                canEdit: company['role_in_company'] == 'owner',
+              ),
+            ),
+          )),
+          ]);
+        })),
+        if (((_me?['permissions'] as List?) ?? const []).contains('reports.view') ||
+            ((_me?['roles'] as List?) ?? const []).contains('super_admin'))
+          Card(child: ListTile(
+            leading: const Icon(Icons.warehouse_outlined),
+            title: Text(AppStrings.get('adminHubStock', locale)),
+            trailing: const Icon(Icons.chevron_right),
+            onTap: () => showModalBottomSheet<void>(
+              context: context,
+              isScrollControlled: true,
+              builder: (_) => AdminHubStockSheet(api: widget.api),
+            ),
+          )),
         const SizedBox(height: 16),
         Text(AppStrings.get('theme', locale), style: theme.textTheme.titleMedium),
         const SizedBox(height: 8),

@@ -9,7 +9,7 @@
 const express = require('express');
 const { z } = require('zod');
 const { authRequired, requirePermission } = require('../auth');
-const { validate } = require('../validation');
+const { validate, pagination, paged } = require('../validation');
 const { get, query, run } = require('../db');
 const { badRequest, notFound, forbidden } = require('../errors');
 const hubs = require('../hubs');
@@ -161,6 +161,22 @@ router.get('/hub-stock', authRequired, requirePermission('hub.operate'), (req, r
         return { ...l, available: hubs.available(Number(l.id)), ledger_consistent: r.consistent };
       }),
     });
+  } catch (e) { next(e); }
+});
+
+// Platform operations can inspect all hubs; ordinary hub operators remain scoped to
+// their own companies through /hub-stock. Never expose this cross-company view to them.
+router.get('/admin/hub-stock', authRequired, requirePermission('reports.view'), (req, res, next) => {
+  try {
+    const { page, limit, offset } = pagination(req);
+    const rows = query(`SELECT l.*, h.name_ar AS hub_name_ar, h.name_en AS hub_name_en
+      FROM hub_stock_lots l JOIN hub_locations h ON h.id = l.hub_id
+      ORDER BY l.id DESC LIMIT ? OFFSET ?`, [limit, offset]);
+    const total = Number(get('SELECT COUNT(*) AS n FROM hub_stock_lots').n);
+    return paged(res, rows.map((lot) => ({ ...lot,
+      available: hubs.available(Number(lot.id)),
+      ledger_consistent: hubs.reconcileLot(Number(lot.id)).consistent,
+    })), total, page, limit);
   } catch (e) { next(e); }
 });
 

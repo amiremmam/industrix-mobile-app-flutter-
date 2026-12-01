@@ -128,10 +128,10 @@ function takeStock(lotId, quantity, actorUserId, { kind = 'dispatch', refKind = 
   const changed = run(
     `UPDATE hub_stock_lots
         SET quantity_on_hand = quantity_on_hand - ?,
-            quantity_reserved = MAX(0, quantity_reserved - ?),
+            quantity_reserved = CASE WHEN quantity_reserved > ? THEN quantity_reserved - ? ELSE 0 END,
             updated_at = CURRENT_TIMESTAMP
       WHERE id = ? AND quantity_on_hand - quantity_reserved + ? >= ?`,
-    [quantity, fromReserved, lotId, fromReserved, quantity]);
+    [quantity, fromReserved, fromReserved, lotId, fromReserved, quantity]);
   if (changed.changes !== 1) {
     const lot = get('SELECT id, quantity_on_hand, quantity_reserved FROM hub_stock_lots WHERE id = ?', [lotId]);
     if (!lot) throw notFound('Stock lot');
@@ -201,7 +201,7 @@ function advanceReceipt(userId, receiptId, to, ip) {
   if (!allowed.includes(to)) {
     throw conflict(`Illegal receipt transition: ${receipt.status} -> ${to} (allowed: ${allowed.length ? allowed.join(', ') : 'none, final'})`);
   }
-  run("UPDATE hub_receipts SET status = ?, arrived_at = COALESCE(arrived_at, CASE WHEN ? = 'arrived' THEN CURRENT_TIMESTAMP END), updated_at = CURRENT_TIMESTAMP WHERE id = ?",
+  run("UPDATE hub_receipts SET status = ?, arrived_at = COALESCE(arrived_at, CASE WHEN ? = 'arrived' THEN CAST(CURRENT_TIMESTAMP AS TEXT) END), updated_at = CURRENT_TIMESTAMP WHERE id = ?",
     [to, to, receiptId]);
   audit(userId, 'hub.receipt.status', 'hub_receipt', receiptId, { status: receipt.status }, { status: to }, ip);
   return receiptView(receiptId);

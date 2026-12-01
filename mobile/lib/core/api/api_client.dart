@@ -1,7 +1,9 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:typed_data';
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
+import 'package:http_parser/http_parser.dart';
 import '../storage/token_store.dart';
 
 /// Unified API client. Never talks to a database — all rules live in the backend.
@@ -93,6 +95,18 @@ class ApiClient {
               body: jsonEncode(body),
             )),
       );
+
+  /// Upload a private document. A fresh multipart request is built on retry,
+  /// because a MultipartRequest cannot be sent twice after token refresh.
+  Future<dynamic> uploadFile(String path, {required Uint8List bytes, required String filename,
+      required String mimeType}) async => _decode(await _send(() async {
+    final request = http.MultipartRequest('POST', await _uri(path));
+    request.headers.addAll(await _headers());
+    request.fields['purpose'] = 'document';
+    request.files.add(http.MultipartFile.fromBytes('file', bytes,
+      filename: filename, contentType: MediaType.parse(mimeType)));
+    return http.Response.fromStream(await _client.send(request));
+  }));
 
   /// Health probe used by "test connection" in Settings.
   Future<bool> ping() async {

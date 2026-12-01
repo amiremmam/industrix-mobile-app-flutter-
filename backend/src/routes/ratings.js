@@ -45,6 +45,13 @@ const disputeSchema = z.object({
   reason: z.string().min(3).max(200),
   details: z.string().max(5000).optional(),
 });
+router.get('/orders/:id/disputes', authRequired, (req, res, next) => {
+  try {
+    res.json({ data: ratings.disputesForOrder(req.user.id, Number(req.params.id),
+      { isAdmin: req.roles.includes('super_admin') }) });
+  } catch (e) { next(e); }
+});
+
 router.post('/orders/:id/disputes', authRequired, validate(disputeSchema), (req, res, next) => {
   try {
     res.status(201).json({ data: ratings.openDispute(req.user.id, Number(req.params.id), req.validated, req.ip) });

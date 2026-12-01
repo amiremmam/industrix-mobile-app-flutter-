@@ -1,0 +1,77 @@
+# Phase 6 — App spine remainder and hardening (in progress)
+
+Roadmap §8: offers, interests, ratings, disputes and supplier-console screens;
+review/content moderation; advisory fake-account and fake-rating signals; admin hub
+stock views. Acceptance includes route liveness, non-destructive moderation, and
+refusal of ratings on cancelled orders.
+
+## Current implementation (not yet accepted)
+
+Migration `021_moderation.sql` adds an append-only moderation decision history and
+report triage fields. The existing reports table is used. Currently only ratings can
+be reported; a target must exist. A default-off flag gates hide/restore decisions.
+The public ratings list and average exclude hidden ratings without deleting them.
+Signals are observations, not fraud determinations or automatic enforcement.
+
+This document was added **after** implementation started, not before it. The phase
+is incomplete: the remaining screens, comprehensive route liveness, content beyond
+ratings, multi-process concurrency tests and full PostgreSQL validation still need
+work. Decision, report filing, and triage writes now use transactions and target-row
+write locks; SQLite failure injection verifies decision/notification rollback. The
+repository liveness test checks every literal `_api` call against the registered
+HTTP method and generated path, and uncovered a broken taxonomy route. Do not treat this document or the current changes as phase acceptance.
+
+## Increment: platform hub stock
+
+`GET /admin/hub-stock` is restricted to `reports.view`, paginated and includes
+ledger reconciliation per lot. The mobile profile offers a paginated view to
+users with that capability (or super-admin); the server remains authoritative.
+Backend authorization and pagination tests pass on SQLite. Flutter analysis and
+widget tests have not been run locally because the Flutter SDK is unavailable;
+this is not evidence of a completed phase.
+
+## Increment: interests and disputes (in progress)
+
+The interests sheet reads a member's profile and lets owners change availability
+and request acceptance without replacing categories or service areas. Nullable
+quantity/lead fields can now be cleared, and partial quantity updates validate the
+combined range. The screen does not yet edit categories, geography, or capacity.
+
+The order disputes sheet lists only disputes opened by the caller's companies,
+opens a dispute and shows its details. `GET /orders/:id/disputes` preserves the
+existing opening-company-only visibility policy; the other order party sees an
+empty list, and an outsider sees 404. Text and private-file evidence can be added to a non-terminal dispute. The mobile
+upload flow supports PDF/JPG/PNG/WEBP up to 10 MB and retains an uploaded file ID
+in the open screen if attachment fails, so the user can retry attachment without
+a second upload. Closing that screen after failure does not retain this retry state.
+
+**Dispute authority decision (user confirmed):** review and resolution are
+restricted to `super_admin`, consistent with the pre-existing dispute detail
+administrator check. The opening company can withdraw to `rejected`, without
+supplying an administrative resolution. Transitions and history are transactional;
+outsiders receive 404. The tests failed before the fix and now pass.
+
+**Supply offer isolation:** creating an offer now requires membership in the named
+company (or super-admin), in addition to `offers.manage`; the same scope protects
+`GET /companies/:id/offers`. A supplier offer screen uses that endpoint and provides a searchable product picker
+for creating a simple EGP offer.
+The cross-company creation test failed before the fix and now passes. Broader content moderation, multi-process concurrency,
+full PostgreSQL validation, Flutter analysis/widget tests, and CI remain outstanding.
+
+## Current verification
+
+SQLite suite: 336 passed. Real PostgreSQL 16 suite: 221 passed, one SQLite-only
+failure-injection test skipped. Enabling genuine PG execution for hub and ratings
+tests exposed a text/timestamp `COALESCE` mismatch and SQLite-only scalar `MAX`;
+both were corrected and covered by the real-PG hub lifecycle tests. Flutter SDK
+is unavailable locally, so mobile analyze/widget tests and CI have not run here.
+
+
+## Increment: evidence uploads and reporting
+
+Mobile has a multipart upload with token-refresh replay, followed by attachment to
+a dispute; it does not bypass the server's file ownership checks. The rating sheet
+can submit a report through the registered `/reports` endpoint. A multipart replay
+unit test and reporting widget test were added, but cannot be run locally without
+Flutter. Product review/archive remains an existing separate moderation workflow;
+new report-driven hide/restore currently applies to order ratings only.

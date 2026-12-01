@@ -126,22 +126,41 @@ function createRating(userId, orderId, { rating, comment } = {}, ip) {
   return get('SELECT * FROM order_ratings WHERE id = ?', [id]);
 }
 
-/** The ratings a company received, with an honest aggregate. */
+/**
+ * The ratings a company received, with an honest aggregate.
+ *
+ * Moderated ratings are excluded from BOTH the list and the average, by one shared
+ * predicate (moderation.hiddenRatingIds) rather than by two copies of a WHERE clause.
+ * Two copies is how a company ends up with one average on its profile and a different
+ * one in the comparison screen.
+ *
+ * The count that was excluded is reported separately: a marketplace that quietly
+ * shrinks its own numbers is indistinguishable from one that is hiding something.
+ */
 function ratingsForCompany(companyId) {
+  const notHidden = `AND NOT EXISTS (SELECT 1 FROM moderation_actions a
+    WHERE a.target_kind = 'rating' AND a.target_id = r.id AND a.action = 'hid'
+    AND a.id = (SELECT MAX(b.id) FROM moderation_actions b
+                WHERE b.target_kind = 'rating' AND b.target_id = r.id))`;
   const rows = query(
     `SELECT r.id, r.rating, r.comment, r.created_at, r.author_role
        FROM order_ratings r
-      WHERE r.subject_company_id = ?
+      WHERE r.subject_company_id = ? ${notHidden}
       ORDER BY r.id DESC`, [companyId]);
   const agg = get(
-    `SELECT COUNT(*) AS count, AVG(rating) AS average FROM order_ratings WHERE subject_company_id = ?`,
+    `SELECT COUNT(*) AS count, AVG(rating) AS average FROM order_ratings r
+      WHERE r.subject_company_id = ? ${notHidden}`,
     [companyId]);
+  const all = get('SELECT COUNT(*) AS count FROM order_ratings WHERE subject_company_id = ?', [companyId]);
+  const total = Number(all ? all.count : 0);
+  const shown = Number(agg ? agg.count : 0);
   return {
     ratings: rows,
     // Rounded for display, with the raw count beside it: an average from two
     // ratings and an average from two hundred are not the same claim.
-    average: agg && agg.count ? Math.round(Number(agg.average) * 100) / 100 : null,
-    count: Number(agg ? agg.count : 0),
+    average: shown ? Math.round(Number(agg.average) * 100) / 100 : null,
+    count: shown,
+    hidden_count: total - shown,
   };
 }
 
@@ -172,6 +191,20 @@ function assertDisputeParty(req, dispute) {
     // notification, not by gaining write access to it.
     throw notFound('Dispute');
   }
+}
+
+// Lists only disputes that the caller may open through getDispute: knowing an
+// order is shared does not grant access to the other side's dispute or evidence.
+function disputesForOrder(userId, orderId, { isAdmin = false } = {}) {
+  const order = get('SELECT * FROM orders WHERE id = ?', [orderId]);
+  if (!order) throw notFound('Order');
+  if (!isAdmin) resolveSides(order, userId);
+  if (isAdmin) return query('SELECT id, order_id, reason, status, created_at FROM disputes WHERE order_id = ? ORDER BY id DESC LIMIT 200', [orderId]);
+  const mine = companiesOf(userId);
+  if (!mine.length) return [];
+  return query(`SELECT id, order_id, reason, status, created_at FROM disputes
+    WHERE order_id = ? AND opened_by_company_id IN (${mine.map(() => '?').join(',')})
+    ORDER BY id DESC LIMIT 200`, [orderId, ...mine]);
 }
 
 function openDispute(userId, orderId, { reason, details } = {}, ip) {
@@ -246,26 +279,35 @@ function addEvidence(userId, disputeId, { kind = 'file', fileId = null, note = n
  * the same for both, so an admin cannot drive a terminal state onwards.
  */
 function setDisputeStatus(req, disputeId, { status, resolution } = {}, ip) {
-  const d = get('SELECT * FROM disputes WHERE id = ?', [disputeId]);
-  if (!d) throw notFound('Dispute');
-  const isAdmin = Boolean(req.roles && req.roles.includes('super_admin'));
-  if (!isAdmin && !companiesOf(req.user.id).includes(Number(d.opened_by_company_id))) throw notFound('Dispute');
-  if (!DISPUTE_STATUSES.includes(status)) throw badRequest(`status must be one of ${DISPUTE_STATUSES.join(', ')}`);
-  const allowed = DISPUTE_TRANSITIONS[d.status] || [];
-  if (!allowed.includes(status)) {
-    throw conflict(`Illegal dispute transition: ${d.status} -> ${status} (allowed: ${allowed.length ? allowed.join(', ') : 'none, state is final'})`);
-  }
-  run('UPDATE disputes SET status = ?, resolution = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?',
-    [status, resolution || d.resolution || null, disputeId]);
-  run(`INSERT INTO dispute_events (dispute_id, from_status, to_status, actor_user_id, note)
-       VALUES (?,?,?,?,?)`, [disputeId, d.status, status, req.user.id, resolution || null]);
-  audit(req.user.id, 'dispute.status', 'dispute', disputeId, { status: d.status }, { status }, ip);
-  return getDispute(req.user.id, disputeId, { isAdmin });
+  return transaction(() => {
+    // Lock the row before checking its state, so competing decisions cannot both
+    // append transitions from the same stale status.
+    if (!run('UPDATE disputes SET id = id WHERE id = ?', [disputeId]).changes) throw notFound('Dispute');
+    const d = get('SELECT * FROM disputes WHERE id = ?', [disputeId]);
+    const isAdmin = Boolean(req.roles && req.roles.includes('super_admin'));
+    if (!isAdmin && !companiesOf(req.user.id).includes(Number(d.opened_by_company_id))) throw notFound('Dispute');
+    if (!DISPUTE_STATUSES.includes(status)) throw badRequest(`status must be one of ${DISPUTE_STATUSES.join(', ')}`);
+    const allowed = DISPUTE_TRANSITIONS[d.status] || [];
+    if (!allowed.includes(status)) {
+      throw conflict(`Illegal dispute transition: ${d.status} -> ${status} (allowed: ${allowed.length ? allowed.join(', ') : 'none, state is final'})`);
+    }
+    // `reports.view` grants queue visibility, not adjudication. The existing
+    // administrative authority for dispute details and decisions is super_admin.
+    if (!isAdmin && status !== 'rejected') throw forbidden('Only an administrator can review or resolve a dispute');
+    const decision = isAdmin ? (resolution || d.resolution || null) : d.resolution;
+    const eventNote = isAdmin ? (resolution || null) : 'withdrawn by opener';
+    run('UPDATE disputes SET status = ?, resolution = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?',
+      [status, decision, disputeId]);
+    run(`INSERT INTO dispute_events (dispute_id, from_status, to_status, actor_user_id, note)
+         VALUES (?,?,?,?,?)`, [disputeId, d.status, status, req.user.id, eventNote]);
+    audit(req.user.id, 'dispute.status', 'dispute', disputeId, { status: d.status }, { status }, ip);
+    return getDispute(req.user.id, disputeId, { isAdmin });
+  });
 }
 
 module.exports = {
   ROLES, DISPUTE_STATUSES, DISPUTE_TRANSITIONS,
   companiesOf, resolveSides, certifyCompleted,
   createRating, ratingsForCompany, ratingState,
-  openDispute, getDispute, addEvidence, setDisputeStatus,
+  disputesForOrder, openDispute, getDispute, addEvidence, setDisputeStatus,
 };

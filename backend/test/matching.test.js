@@ -450,3 +450,15 @@ test('matching: push and email are reported as not configured, never as delivere
     }
   }
 });
+
+test('interests: partial updates validate merged state and support clearing nullable fields', async () => {
+  const url = `/companies/${fx.supplierCompany}/interests`;
+  const seed = await call('PATCH', url, { taxonomy_node_ids: [NODE.pumps], opt_out_node_ids: [], min_qty: 1, max_qty: 500 }, tok.supplier);
+  assert.equal(seed.status, 200, JSON.stringify(seed.json));
+  const badRange = await call('PATCH', url, { min_qty: 501 }, tok.supplier);
+  assert.equal(badRange.status, 400, JSON.stringify(badRange.json));
+  const cleared = await call('PATCH', url, { max_qty: null }, tok.supplier);
+  assert.equal(cleared.status, 200, JSON.stringify(cleared.json));
+  assert.equal(cleared.json.data.profile.max_qty, null);
+  assert.deepEqual(cleared.json.data.taxonomy_nodes, [NODE.pumps]);
+});

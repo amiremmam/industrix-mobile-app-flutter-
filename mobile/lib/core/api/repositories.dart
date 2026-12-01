@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import 'api_client.dart';
 
 /// Paged envelope returned by every list endpoint: {data, page, limit, total}.
@@ -45,7 +47,40 @@ class CatalogRepository {
 
   Future<Paged> companies({int page = 1}) async => Paged.from(await _api.getEnvelope('/companies?page=$page&limit=20'));
 
-  Future<Paged> taxonomyRoots() async => Paged.from(await _api.getEnvelope('/taxonomy?scheme=product&level=1'));
+  Future<Map<String, dynamic>> companyRatings(int id) async =>
+      (await _api.get('/companies/$id/ratings')) as Map<String, dynamic>;
+
+  Future<Paged> taxonomyRoots() async => Paged.from(await _api.getEnvelope('/taxonomy/nodes?scheme=product&parent_id=null'));
+}
+
+class ModerationRepository {
+  ModerationRepository(this._api);
+  final ApiClient _api;
+
+  Future<Map<String, dynamic>> reportRating(int ratingId, String reason) async =>
+      (await _api.post('/reports', {'target_kind': 'rating', 'target_id': ratingId, 'reason': reason})) as Map<String, dynamic>;
+}
+
+class SupplierOffersRepository {
+  SupplierOffersRepository(this._api);
+  final ApiClient _api;
+
+  Future<Paged> offers(int companyId, {int page = 1}) async =>
+      Paged.from(await _api.getEnvelope('/companies/$companyId/offers?page=$page&limit=20'));
+
+  Future<Map<String, dynamic>> createOffer(Map<String, dynamic> body) async =>
+      (await _api.post('/offers', body)) as Map<String, dynamic>;
+}
+
+class InterestsRepository {
+  InterestsRepository(this._api);
+  final ApiClient _api;
+
+  Future<Map<String, dynamic>> profile(int companyId) async =>
+      (await _api.get('/companies/$companyId/interests')) as Map<String, dynamic>;
+
+  Future<Map<String, dynamic>> update(int companyId, Map<String, dynamic> changes) async =>
+      (await _api.patch('/companies/$companyId/interests', changes)) as Map<String, dynamic>;
 }
 
 class TradingRepository {
@@ -60,6 +95,26 @@ class TradingRepository {
 
   /// One order with its items, status history and shipments.
   Future<Map<String, dynamic>> order(int id) async => (await _api.get('/orders/$id')) as Map<String, dynamic>;
+
+  Future<List<Map<String, dynamic>>> disputes(int orderId) async {
+    final data = await _api.get('/orders/$orderId/disputes') as List;
+    return data.cast<Map<String, dynamic>>();
+  }
+
+  Future<Map<String, dynamic>> dispute(int id) async =>
+      (await _api.get('/disputes/$id')) as Map<String, dynamic>;
+
+  Future<Map<String, dynamic>> addDisputeNote(int id, String note) async =>
+      (await _api.post('/disputes/$id/evidence', {'kind': 'note', 'note': note})) as Map<String, dynamic>;
+
+  Future<Map<String, dynamic>> uploadEvidenceFile(Uint8List bytes, String filename, String mimeType) async =>
+      (await _api.uploadFile('/files', bytes: bytes, filename: filename, mimeType: mimeType)) as Map<String, dynamic>;
+
+  Future<Map<String, dynamic>> addDisputeFile(int id, int fileId) async =>
+      (await _api.post('/disputes/$id/evidence', {'kind': 'file', 'file_id': fileId})) as Map<String, dynamic>;
+
+  Future<Map<String, dynamic>> openDispute(int orderId, String reason, String details) async =>
+      (await _api.post('/orders/$orderId/disputes', {'reason': reason, 'details': details})) as Map<String, dynamic>;
 
   /// Shipments visible to the caller (scoped server-side by company).
   Future<Paged> shipments({int page = 1}) async => Paged.from(await _api.getEnvelope('/shipments?page=$page&limit=20'));
@@ -282,6 +337,10 @@ class HubsRepository {
 
   /// Operator-side stock list. 403 without `hub.operate`.
   Future<Paged> stock() async => Paged.from(await _api.getEnvelope('/hub-stock'));
+
+  /// Cross-company view, restricted to platform report operators by the server.
+  Future<Paged> adminStock({int page = 1}) async =>
+      Paged.from(await _api.getEnvelope('/admin/hub-stock?page=$page&limit=20'));
 }
 
 class AuthRepository {

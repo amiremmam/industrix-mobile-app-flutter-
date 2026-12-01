@@ -16,6 +16,7 @@
       "finance.view",
       "finance.settle",
       "finance.refund",
+      "content.moderate",
       "users.manage",
       "companies.verify",
       "taxonomy.manage",
