@@ -121,6 +121,15 @@ class _RfqScreenState extends State<RfqScreen> {
   Future<void> _openDetail(int id) async {
     try {
       final rfq = await _repo.rfq(id);
+      // Phase 3: the trail and the versions are read alongside the RFQ. Both are
+      // additive, so a failure here degrades the sheet rather than blocking it — an
+      // operator on an older deployment should still be able to award.
+      List<Map<String, dynamic>> trail = const [];
+      try {
+        trail = await _repo.negotiation(id);
+      } catch (_) {
+        trail = const [];
+      }
       if (!mounted) return;
       await showModalBottomSheet<void>(
         context: context,
@@ -150,6 +159,16 @@ class _RfqScreenState extends State<RfqScreen> {
                     trailing: Text('×${qty(m['qty'])}'),
                   );
                 }),
+                if (trail.isNotEmpty) ...[
+                  const Divider(height: 28),
+                  Text(AppStrings.get('negotiation', locale),
+                      style: Theme.of(ctx).textTheme.titleMedium),
+                  const SizedBox(height: 4),
+                  // The trail is rendered in the order the server returns it, which is
+                  // the order it happened. A trail sorted by anything else stops being a
+                  // record.
+                  ...trail.map((e) => _TrailRow(event: e, locale: locale)),
+                ],
                 const Divider(height: 28),
                 Text('${AppStrings.get('compare', locale)} (${quotes.length})',
                     style: Theme.of(ctx).textTheme.titleMedium),
@@ -181,6 +200,23 @@ class _RfqScreenState extends State<RfqScreen> {
                         Text('${AppStrings.get('delivery', locale)}: ${m['delivery_days'] ?? '-'} '
                             '${AppStrings.get('days', locale)}',
                             style: Theme.of(ctx).textTheme.bodySmall),
+                        // A revised price must LOOK revised: the buyer has to be able to
+                        // tell "the supplier came down" from "I misread the number".
+                        if (m['revised'] == true) ...[
+                          const SizedBox(height: 6),
+                          Wrap(spacing: 8, children: [
+                            Chip(
+                              visualDensity: VisualDensity.compact,
+                              label: Text('${AppStrings.get('revised', locale)} · '
+                                  '${AppStrings.get('versionN', locale)} ${m['version'] ?? 1}'),
+                            ),
+                            TextButton.icon(
+                              icon: const Icon(Icons.history, size: 18),
+                              label: Text(AppStrings.get('versions', locale)),
+                              onPressed: () => _openVersions(ctx, m['id'] as int),
+                            ),
+                          ]),
+                        ],
                         // Awarding used to be impossible from the app: the RFQ
                         // sheet stopped at "compare". The buyer can now accept a
                         // quote and the server creates the order.
@@ -205,6 +241,56 @@ class _RfqScreenState extends State<RfqScreen> {
     } catch (e) {
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.toString())));
     }
+  }
+
+  /// Every version of one offer, with the current head marked.
+  ///
+  /// Earlier versions are shown exactly as they were captured — including their own
+  /// totals — because that is the question being asked: not "what is the price now"
+  /// (the compare card answers that) but "what was it before, and when".
+  Future<void> _openVersions(BuildContext ctx, int quoteId) async {
+    final locale = Localizations.localeOf(ctx);
+    List<Map<String, dynamic>> versions;
+    try {
+      versions = await _repo.quoteVersions(quoteId);
+    } catch (e) {
+      if (mounted) ScaffoldMessenger.of(ctx).showSnackBar(SnackBar(content: Text(e.toString())));
+      return;
+    }
+    if (!mounted) return;
+    await showModalBottomSheet<void>(
+      context: ctx,
+      isScrollControlled: true,
+      builder: (_) => DraggableScrollableSheet(
+        expand: false,
+        initialChildSize: 0.6,
+        builder: (inner, scroll) => ListView(
+          controller: scroll,
+          padding: const EdgeInsets.all(20),
+          children: [
+            Text(AppStrings.get('versions', locale), style: Theme.of(inner).textTheme.headlineSmall),
+            const SizedBox(height: 12),
+            ...versions.map((v) {
+              final totals = (v['snapshot'] as Map?)?['totals'] as Map?;
+              final net = totals?['net'];
+              final isCurrent = v['current'] == true;
+              return Card(
+                child: ListTile(
+                  leading: CircleAvatar(child: Text('${v['version']}')),
+                  title: Text(isCurrent
+                      ? AppStrings.get('currentVersion', locale)
+                      : AppStrings.get('versionN', locale) + ' ${v['version']}'),
+                  subtitle: Text((v['created_at'] ?? '').toString()),
+                  trailing: net == null
+                      ? null
+                      : Text(money(net, 'EGP'), style: const TextStyle(fontWeight: FontWeight.w800)),
+                ),
+              );
+            }),
+          ],
+        ),
+      ),
+    );
   }
 
   /// True when this device's session belongs to the RFQ's buying company.
@@ -386,5 +472,65 @@ class _CreateRfqFormState extends State<_CreateRfqForm> {
         ),
       ]),
     );
+  }
+}
+
+/// One row of the negotiation trail.
+///
+/// The kind is translated through [AppStrings] rather than printed raw: the server
+/// speaks a stable vocabulary (`revise`, `close_without_award`) that is not a thing to
+/// show a user, and an untranslated key is how a screen ends up half Arabic.
+class _TrailRow extends StatelessWidget {
+  const _TrailRow({required this.event, required this.locale});
+  final Map<String, dynamic> event;
+  final Locale locale;
+
+  @override
+  Widget build(BuildContext context) {
+    final kind = (event['kind'] ?? '').toString();
+    final before = event['amount_before'];
+    final after = event['amount_after'];
+    // The price movement is the point of showing a revision at all.
+    final change = (before != null && after != null)
+        ? '${money(before, 'EGP')} ← ${money(after, 'EGP')}'
+        : null;
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 4),
+      child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Icon(_icon(kind), size: 16),
+        const SizedBox(width: 8),
+        Expanded(
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text(AppStrings.get(kind, locale), style: const TextStyle(fontWeight: FontWeight.w700)),
+            if (change != null)
+              Text('${AppStrings.get('amountChange', locale)}: $change',
+                  style: Theme.of(context).textTheme.bodySmall),
+            if (event['note'] != null)
+              Text(event['note'].toString(), style: Theme.of(context).textTheme.bodySmall),
+          ]),
+        ),
+      ]),
+    );
+  }
+
+  static IconData _icon(String kind) {
+    switch (kind) {
+      case 'clarify':
+        return Icons.help_outline;
+      case 'answer':
+        return Icons.question_answer_outlined;
+      case 'revise':
+        return Icons.trending_down;
+      case 'withdraw':
+        return Icons.undo;
+      case 'reject':
+        return Icons.cancel_outlined;
+      case 'accept':
+        return Icons.verified_outlined;
+      case 'close_without_award':
+        return Icons.lock_outline;
+      default:
+        return Icons.circle_outlined;
+    }
   }
 }

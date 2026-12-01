@@ -1,6 +1,6 @@
 # INDUSTRIX — single status document
 
-**Last updated:** 2026-11-27 (Phase 2 — hub consolidation)
+**Last updated:** 2026-11-27 (Phase 3 — RFQ depth)
 **Branch of record:** `arena/0ea29feb-industrix-mobile-app-flutter`
 **Commit of record:** `fa18f3d` on the branch, `662d440` on `main`
 **CI evidence of record:** run **`46521656807`** at `fa18f3d` — **all four jobs
@@ -420,6 +420,64 @@ vulnerabilities".
   found during the first real deploy.
 - Branch protection / required reviewers on the `production` environment cannot be
   verified from this sandbox; the owner must confirm them in the GitHub UI.
+
+## Phase 3 — RFQ depth (clarifications, versions, negotiation history)
+
+**Scope:** `docs/phases/03-scope.md` · **Migration:** `017_rfq_depth.sql` ·
+**Engine:** `backend/src/negotiation.js` · **Gate:** existing flag `rfq.negotiation`
+(no new flag, no new permission).
+
+The phase was not "add three tables". `quotes.status` already declared `withdrawn` and
+`rejected`, and RFQ already declared `closed`; **no endpoint reached any of them**. A
+declared state with no transition into it is not a feature waiting for a UI — it is a
+claim the code does not keep. And once a supplier can revise a price, "what did they
+offer on Tuesday?" becomes unanswerable unless the answer is written down at the time.
+
+### The two rules that carry the weight
+
+1. **A scoped clarification is invisible, not merely unlisted.** A question like "can
+   you do 500 at 190?" hands a competitor's price to anyone who can read it, so the
+   addressee *is* the visibility (there is no separate `visibility` column that could
+   disagree with it). A competitor gets **404, not 403**: whether a private negotiation
+   exists is itself information.
+2. **A version is a snapshot, never a join.** `quote_lines` are replaced on revision, so
+   a foreign key into them would point at the *current* lines and silently rewrite
+   history — exactly the failure the table exists to prevent. The snapshot is JSON
+   captured at write time, and the test re-reads older versions after a later revision
+   and compares them **as strings**.
+
+### Defects the work surfaced
+
+| # | Defect | How it was caught |
+|---|---|---|
+| 1 | The six new routes were gated with `requireFeature` — an *account type* check, not the phase switch — so the phase would have shipped **on** | writing the flag-off test |
+| 2 | `GET /quotes/:id/versions` omitted the head, making "version 2 of 2" unanswerable | reading criterion 2 against the response |
+| 3 | The head version could carry `totals: null` — the one version a buyer would act on, with no price on it | inspecting the captured fixture |
+| 4 | The **fixture capture silently produced an empty fixture** on failure (guessed payload fields) and the run went green | the generated file itself |
+
+Defect 4 is the one worth remembering. A capture helper that returns an empty envelope
+on error does what every empty fixture does: passes, pins nothing, and hides the
+rejection. Every step in `gen-mobile-fixtures.js` now throws on a non-201 and the
+capture refuses to finish with fewer than two versions.
+
+### Evidence
+
+- `backend/test/rfq-depth.test.js` — 7 tests, criterion 7 (regression) written **first**
+  and green before the engine existed. 4 mutations tried against the engine
+  (clarification leak, snapshot-after-mutate, no version CAS, close leaving dangling
+  quotes) — **4 caught, each by its own test**.
+- SQLite **297/297**, real PostgreSQL 16.16 **179/179**, zero skips.
+- Mobile: `rfq_negotiation.json` is a **captured** fixture (post → quote → clarify →
+  answer → revise), read by a contract test and by a widget test for the sheet; 135
+  translation keys per locale, symmetric; 118 generated API paths.
+
+### Not built, deliberately
+
+- **No counter-offer object.** A buyer replying with a number is a different
+  negotiation model (offer/counter-offer rounds).
+- **No fees/escrow on a revised price** — OD-01 and OD-03 are open decisions.
+- **`rfq_participants` is written by nothing yet.** It exists for service RFQs answered
+  by an installer who is not a supplier. Saying so is better than implying it is in use.
 
 ## Phase 2 — hub consolidation
 

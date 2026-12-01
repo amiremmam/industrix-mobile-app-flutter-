@@ -34,6 +34,7 @@ class ApiRoutes {
     '/cart',
     '/cart/:id',
     '/cart/checkout',
+    '/clarifications/:id/answer',
     '/companies',
     '/companies/:id',
     '/companies/:id/interests',
@@ -94,11 +95,18 @@ class ApiRoutes {
     '/providers/me',
     '/providers/pending',
     '/quotes/:id/accept',
+    '/quotes/:id/reject',
+    '/quotes/:id/revise',
+    '/quotes/:id/versions',
+    '/quotes/:id/withdraw',
     '/rfqs',
     '/rfqs/:id',
+    '/rfqs/:id/clarifications',
+    '/rfqs/:id/close',
     '/rfqs/:id/compare',
     '/rfqs/:id/match',
     '/rfqs/:id/matches',
+    '/rfqs/:id/negotiation',
     '/rfqs/:id/quotes',
     '/rfqs/:id/status',
     '/service-orders',
@@ -123,6 +131,6 @@ class ApiRoutes {
   ];
 
   /// Every METHOD path pair, which is the granularity the server registers at.
-  static const int methodRegistrations = 129;
-  static const int distinctPaths = 110;
+  static const int methodRegistrations = 138;
+  static const int distinctPaths = 118;
 }

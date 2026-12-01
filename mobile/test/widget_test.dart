@@ -11,6 +11,7 @@ import 'package:industrix/core/auth/auth_repository.dart';
 import 'package:industrix/core/storage/token_store.dart';
 import 'package:industrix/features/orders/service_orders_sheet.dart';
 import 'package:industrix/features/orders/shipment_legs_sheet.dart';
+import 'package:industrix/features/rfq/rfq_screen.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 /// Widget tests never touch Firebase or a real network: a fake auth gateway and
@@ -73,12 +74,75 @@ MockClient _mock({int loginStatus = 200, bool healthy = true}) {
           200,
           headers: _json);
     }
+    // Phase 3: the RFQ detail sheet reads three collections. They are returned
+    // explicitly (rather than falling into the `{'data': {}}` default) because the
+    // screen casts them to List — a map there is the shape mismatch this harness exists
+    // to surface.
+    if (path.endsWith('/negotiation') || path.endsWith('/clarifications') ||
+        path.endsWith('/versions')) {
+      return http.Response(jsonEncode({'data': []}), 200, headers: _json);
+    }
     if (path.endsWith('/rfqs') || path.endsWith('/orders') || path.endsWith('/companies')) {
       return http.Response(
           jsonEncode({'data': [], 'page': 1, 'limit': 20, 'total': 0}), 200,
           headers: _json);
     }
     return http.Response(jsonEncode({'data': {}}), 200, headers: _json);
+  });
+}
+
+
+/// A backend that has already been negotiated with: one RFQ, one quote at version 2,
+/// a clarification and a revision on the trail. Served at the shapes the endpoints
+/// actually return, so a field rename on the server breaks this test rather than a
+/// phone.
+MockClient negotiatedRfqMock() {
+  return MockClient((req) async {
+    final path = req.url.path;
+    Map<String, dynamic> data(Object body) => {'data': body};
+    if (path.endsWith('/rfqs')) {
+      return http.Response(
+          jsonEncode(data([
+            {'id': 5, 'title': 'مواسير', 'status': 'quoted', 'quotes_count': 1, 'needed_by': null}
+          ])),
+          200, headers: _json);
+    }
+    if (path.endsWith('/rfqs/5')) {
+      return http.Response(
+          jsonEncode(data({
+            'id': 5, 'title': 'مواسير', 'status': 'quoted', 'type': 'product',
+            'items': [
+              {'id': 1, 'description': 'ماسورة', 'qty': 2}
+            ],
+            'quotes': [
+              {
+                'id': 9, 'status': 'submitted', 'supplier_ar': 'مورد', 'grand_total': 960,
+                'net_total': 960, 'vat_total': 0, 'shipping_total': 0, 'services_total': 0,
+                'delivery_days': 10, 'version': 2, 'revised': true,
+              }
+            ],
+          })),
+          200, headers: _json);
+    }
+    if (path.endsWith('/negotiation')) {
+      return http.Response(
+          jsonEncode(data([
+            {'id': 1, 'kind': 'clarify', 'quote_id': 9, 'amount_before': null, 'amount_after': null, 'note': 'سؤال'},
+            {'id': 2, 'kind': 'revise', 'quote_id': 9, 'amount_before': 1000, 'amount_after': 960, 'note': null},
+          ])),
+          200, headers: _json);
+    }
+    if (path.endsWith('/versions')) {
+      return http.Response(
+          jsonEncode(data([
+            {'version': 1, 'reason': 'revised', 'current': false, 'created_at': '2026-01-01',
+             'snapshot': {'totals': {'net': 1000}}},
+            {'version': 2, 'reason': 'current', 'current': true, 'created_at': '2026-01-02',
+             'snapshot': {'totals': {'net': 960}}},
+          ])),
+          200, headers: _json);
+    }
+    return http.Response(jsonEncode(data({})), 200, headers: _json);
   });
 }
 
@@ -494,5 +558,54 @@ void _shipmentLegsSheetTests() {
         .toList();
     expect(captions.length, 1,
         reason: 'exactly the hub leg is marked as such: ${_allTexts(tester)}');
+  });
+
+  testWidgets('the RFQ sheet shows a negotiation trail and marks a revised quote as revised',
+      (tester) async {
+    // Phase 3's client-side acceptance: a price that moved must LOOK like it moved.
+    // Before this, the sheet showed a revision as an ordinary number — the buyer could
+    // not tell "the supplier came down" from "I misread it", and the trail (who asked
+    // what, who answered, when) was not on the device at all.
+    //
+    // The assertions are structural on purpose: icons and widget counts, not Arabic
+    // strings. The locale IS pinned to ar here, but asserting wording would make this a
+    // translation test, and the translation is already covered by the key-symmetry test.
+    await tester.pumpWidget(MaterialApp(
+      locale: const Locale('ar'),
+      localizationsDelegates: const [
+        DefaultMaterialLocalizations.delegate,
+        DefaultWidgetsLocalizations.delegate,
+      ],
+      home: Scaffold(
+        body: RfqScreen(
+          accountType: 'factory',
+          api: ApiClient(client: negotiatedRfqMock(), store: MemoryTokenStore()),
+        ),
+      ),
+    ));
+    await tester.pumpAndSettle();
+
+    // The list row opens the detail sheet.
+    expect(find.text('مواسير'), findsOneWidget, reason: 'visible: ${_visibleTexts(tester)}');
+    await tester.tap(find.text('مواسير'));
+    await tester.pumpAndSettle();
+
+    // The trail: one clarify and one revise event, each with its own icon.
+    expect(find.byIcon(Icons.help_outline), findsOneWidget,
+        reason: 'the clarification must appear in the trail: ${_allTexts(tester)}');
+    expect(find.byIcon(Icons.trending_down), findsOneWidget,
+        reason: 'the revision must appear in the trail: ${_allTexts(tester)}');
+
+    // The revised quote is marked, and offers its versions.
+    expect(find.byIcon(Icons.history), findsOneWidget,
+        reason: 'a revised quote must expose its version history');
+
+    // Opening the versions shows both snapshots, numbered.
+    await tester.tap(find.byIcon(Icons.history));
+    await tester.pumpAndSettle();
+    expect(find.widgetWithText(CircleAvatar, '1'), findsOneWidget,
+        reason: 'version 1 must be listed: ${_allTexts(tester)}');
+    expect(find.widgetWithText(CircleAvatar, '2'), findsOneWidget,
+        reason: 'version 2 must be listed: ${_allTexts(tester)}');
   });
 }

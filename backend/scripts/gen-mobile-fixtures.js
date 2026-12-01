@@ -160,6 +160,77 @@ const outDir = path.join(__dirname, '..', '..', 'mobile', 'test', 'fixtures');
     return (await call('GET', `/shipments/${dispatched.body.data.shipment_id}/legs`, null, buyer)).body;
   }
 
+  /**
+   * Phase 3: an RFQ that was actually negotiated.
+   *
+   * An empty fixture pins nothing, so this drives the real chain end to end: the demo
+   * factory posts an RFQ, the demo supplier quotes it, the buyer asks a CLARIFICATION
+   * scoped to that supplier, the supplier answers AND revises the price, and the buyer
+   * then reads the trail, the versions and the comparison. Captured as the BUYER sees
+   * it, which is the screen that matters.
+   *
+   * The flag is switched through the admin API — the same switch an operator would
+   * flip — because a phase lands dark and a fixture that silently captured 403s would
+   * look green forever.
+   */
+  async function captureNegotiatedRfq() {
+    const adminT = (await call('POST', '/auth/login', { identifier: 'admin@industrix.local', password: 'Admin123!' })).body.data.accessToken;
+    const buyerT = (await call('POST', '/auth/login', { identifier: 'factory@demo.local', password: 'Factory123!' })).body.data.accessToken;
+    const supplierT = (await call('POST', '/auth/login', { identifier: 'supplier@demo.local', password: 'Supplier123!' })).body.data.accessToken;
+    // Every step is asserted. An earlier draft returned an EMPTY envelope on failure,
+    // and it did exactly what an empty fixture always does: passed, pinned nothing, and
+    // hid the fact that the request had been rejected for a misspelled field. A capture
+    // that cannot prove it captured must fail the run.
+    const must = (r, step, want = 201) => {
+      if (r.status !== want) {
+        throw new Error(`fixture capture: ${step} failed ${r.status}: ${JSON.stringify(r.body)}`);
+      }
+      return r.body.data;
+    };
+
+    must(await call('PATCH', '/admin/feature-flags/rfq.negotiation', { enabled: true }, adminT), 'enable flag', 200);
+
+
+    const rfq = must(await call('POST', '/rfqs', {
+      buyer_company_id: 1, type: 'product', title: 'توريد مواسير — تفاوض',
+      items: [{ description: 'ماسورة ٢ بوصة', qty: 2 }],
+      recipient_company_ids: [2],
+    }, buyerT), 'create RFQ');
+    const itemId = (rfq.items && rfq.items[0] && rfq.items[0].id) || null;
+
+    const quote = must(await call('POST', `/rfqs/${rfq.id}/quotes`, {
+      supplier_company_id: 2, validity_days: 21, lead_days: 10,
+      lines: [{ rfq_item_id: itemId, description: 'ماسورة ٢ بوصة', qty: 2, unit_price: 500, currency: 'EGP' }],
+      includes_shipping: true, shipping_price: 100,
+    }, supplierT), 'submit quote');
+
+    const clar = must(await call('POST', `/rfqs/${rfq.id}/clarifications`,
+      { body: 'هل يمكن تثبيت السعر عند ٤٨٠ للقطعة؟', quote_id: quote.id }, buyerT), 'ask clarification');
+    must(await call('POST', `/clarifications/${clar.id}/answer`,
+      { answer: 'نعم، ٤٨٠ للقطعة مع التسليم' }, supplierT), 'answer clarification');
+
+    must(await call('POST', `/quotes/${quote.id}/revise`, {
+      expected_version: 1,
+      lines: [{ rfq_item_id: itemId, description: 'ماسورة ٢ بوصة', qty: 2, unit_price: 480, currency: 'EGP' }],
+      includes_shipping: true, shipping_price: 100, validity_days: 21, lead_days: 10, note: 'خصم تفاوضي',
+    }, supplierT), 'revise quote');
+
+    const versions = (await call('GET', `/quotes/${quote.id}/versions`, null, buyerT)).body.data;
+    if (!Array.isArray(versions) || versions.length < 2) {
+      throw new Error(`fixture capture: expected at least 2 versions, got ${JSON.stringify(versions)}`);
+    }
+
+    return {
+      data: {
+        rfq: (await call('GET', `/rfqs/${rfq.id}`, null, buyerT)).body.data,
+        clarification: (await call('GET', `/rfqs/${rfq.id}/clarifications`, null, buyerT)).body.data[0] || null,
+        versions,
+        negotiation: (await call('GET', `/rfqs/${rfq.id}/negotiation`, null, buyerT)).body.data,
+        compare: (await call('GET', `/rfqs/${rfq.id}/compare`, null, buyerT)).body.data,
+      },
+    };
+  }
+
   // The endpoints the mobile client actually uses. Adding one here is how a new
   // screen gets its contract pinned.
   const captures = {
@@ -181,6 +252,8 @@ const outDir = path.join(__dirname, '..', '..', 'mobile', 'test', 'fixtures');
     // Phase 2: the legs of a shipment that actually went through a hub. A fixture of
     // an empty list would pin nothing, so this drives the real chain.
     shipment_legs: await captureShipmentLegs(),
+    // Phase 3: a real negotiated RFQ — clarification, answer, revision, trail.
+    rfq_negotiation: await captureNegotiatedRfq(),
   };
 
   // NORMALISATION — necessary, and the reason is worth recording. Two runs of this

@@ -1,0 +1,321 @@
+{
+  "data": {
+    "rfq": {
+      "id": 3,
+      "buyer_company_id": 1,
+      "created_by": 2,
+      "type": "product",
+      "title": "توريد مواسير — تفاوض",
+      "is_blind": 0,
+      "delivery_governorate_id": null,
+      "delivery_city_id": null,
+      "delivery_address": null,
+      "needed_by": null,
+      "status": "quoted",
+      "created_at": "<timestamp>",
+      "updated_at": "<timestamp>",
+      "deleted_at": null,
+      "matching_mode": "manual",
+      "quote_deadline": null,
+      "required_services": null,
+      "items": [
+        {
+          "id": 3,
+          "rfq_id": 3,
+          "product_id": null,
+          "service_id": null,
+          "description": "ماسورة ٢ بوصة",
+          "qty": 2,
+          "unit_id": null,
+          "specs": null
+        }
+      ],
+      "recipients": [
+        {
+          "rfq_id": 3,
+          "company_id": 2
+        }
+      ],
+      "quotes": [
+        {
+          "id": 3,
+          "rfq_id": 3,
+          "supplier_company_id": 2,
+          "created_by": 3,
+          "validity_days": 21,
+          "status": "submitted",
+          "created_at": "<timestamp>",
+          "updated_at": "<timestamp>",
+          "includes_shipping": 1,
+          "shipping_price": 100,
+          "lead_days": 10,
+          "warranty": null,
+          "payment_terms": null,
+          "notes": null,
+          "paid_delivery": 0,
+          "installation_available": 0,
+          "installation_scope": null,
+          "installation_days": null,
+          "landed_total": 1100,
+          "current_version": 2,
+          "supplier_ar": "شركة النور للتوريدات الكهربية",
+          "currency": "EGP",
+          "net_total": 960,
+          "vat_total": 0,
+          "shipping_total": 100,
+          "services_total": 0,
+          "grand_total": 1060
+        }
+      ],
+      "quotes_count": 1
+    },
+    "clarification": {
+      "id": 1,
+      "rfq_id": 3,
+      "quote_id": 3,
+      "body": "هل يمكن تثبيت السعر عند ٤٨٠ للقطعة؟",
+      "status": "answered",
+      "asked_by": 2,
+      "asked_at": "<timestamp>",
+      "answered_by": 3,
+      "answer": "نعم، ٤٨٠ للقطعة مع التسليم",
+      "answered_at": "<timestamp>",
+      "scope": "one_supplier"
+    },
+    "versions": [
+      {
+        "version": 1,
+        "reason": "revised",
+        "created_by": 3,
+        "created_at": "<timestamp>",
+        "current": false,
+        "snapshot": {
+          "quote": {
+            "id": 3,
+            "rfq_id": 3,
+            "supplier_company_id": 2,
+            "status": "submitted",
+            "validity_days": 21,
+            "lead_days": 10,
+            "warranty": null,
+            "payment_terms": null,
+            "notes": null,
+            "includes_shipping": 1,
+            "shipping_price": 100,
+            "paid_delivery": 0,
+            "installation_available": 0,
+            "installation_scope": null,
+            "installation_days": null
+          },
+          "lines": [
+            {
+              "rfq_item_id": null,
+              "description": "ماسورة ٢ بوصة",
+              "qty": 2,
+              "unit_price": 500,
+              "currency": "EGP"
+            }
+          ],
+          "add_ons": [],
+          "delivery_areas": [],
+          "totals": {
+            "net": 1000,
+            "vat": 0,
+            "shipping": 100,
+            "services": 0,
+            "grand": 1100,
+            "lines": [
+              {
+                "id": 3,
+                "quote_id": 3,
+                "rfq_item_id": null,
+                "description": "ماسورة ٢ بوصة",
+                "qty": 2,
+                "unit_price": 500,
+                "currency": "EGP"
+              }
+            ],
+            "addOns": []
+          }
+        }
+      },
+      {
+        "version": 2,
+        "reason": "current",
+        "created_by": null,
+        "created_at": "<timestamp>",
+        "current": true,
+        "snapshot": {
+          "quote": {
+            "id": 3,
+            "rfq_id": 3,
+            "supplier_company_id": 2,
+            "status": "submitted",
+            "validity_days": 21,
+            "lead_days": 10,
+            "warranty": null,
+            "payment_terms": null,
+            "notes": null,
+            "includes_shipping": 1,
+            "shipping_price": 100,
+            "paid_delivery": 0,
+            "installation_available": 0,
+            "installation_scope": null,
+            "installation_days": null
+          },
+          "lines": [
+            {
+              "rfq_item_id": null,
+              "description": "ماسورة ٢ بوصة",
+              "qty": 2,
+              "unit_price": 480,
+              "currency": "EGP"
+            }
+          ],
+          "add_ons": [],
+          "delivery_areas": [],
+          "totals": {
+            "net": 960,
+            "vat": 0,
+            "shipping": 100,
+            "services": 0,
+            "grand": 1060,
+            "lines": [
+              {
+                "id": 4,
+                "quote_id": 3,
+                "rfq_item_id": null,
+                "description": "ماسورة ٢ بوصة",
+                "qty": 2,
+                "unit_price": 480,
+                "currency": "EGP"
+              }
+            ],
+            "addOns": []
+          }
+        }
+      }
+    ],
+    "negotiation": [
+      {
+        "id": 1,
+        "kind": "clarify",
+        "quote_id": 3,
+        "actor_user_id": 2,
+        "amount_before": null,
+        "amount_after": null,
+        "note": "هل يمكن تثبيت السعر عند ٤٨٠ للقطعة؟",
+        "created_at": "<timestamp>"
+      },
+      {
+        "id": 2,
+        "kind": "answer",
+        "quote_id": 3,
+        "actor_user_id": 3,
+        "amount_before": null,
+        "amount_after": null,
+        "note": "نعم، ٤٨٠ للقطعة مع التسليم",
+        "created_at": "<timestamp>"
+      },
+      {
+        "id": 3,
+        "kind": "revise",
+        "quote_id": 3,
+        "actor_user_id": 3,
+        "amount_before": 1100,
+        "amount_after": 1060,
+        "note": "خصم تفاوضي",
+        "created_at": "<timestamp>"
+      }
+    ],
+    "compare": {
+      "rfq": {
+        "id": 3,
+        "buyer_company_id": 1,
+        "created_by": 2,
+        "type": "product",
+        "title": "توريد مواسير — تفاوض",
+        "is_blind": 0,
+        "delivery_governorate_id": null,
+        "delivery_city_id": null,
+        "delivery_address": null,
+        "needed_by": null,
+        "status": "quoted",
+        "created_at": "<timestamp>",
+        "updated_at": "<timestamp>",
+        "deleted_at": null,
+        "matching_mode": "manual",
+        "quote_deadline": null,
+        "required_services": null
+      },
+      "quotes": [
+        {
+          "id": 3,
+          "rfq_id": 3,
+          "supplier_company_id": 2,
+          "created_by": 3,
+          "validity_days": 21,
+          "status": "submitted",
+          "created_at": "<timestamp>",
+          "updated_at": "<timestamp>",
+          "includes_shipping": 1,
+          "shipping_price": 100,
+          "lead_days": 10,
+          "warranty": null,
+          "payment_terms": null,
+          "notes": null,
+          "paid_delivery": 0,
+          "installation_available": 0,
+          "installation_scope": null,
+          "installation_days": null,
+          "landed_total": 1060,
+          "current_version": 2,
+          "supplier_ar": "شركة النور للتوريدات الكهربية",
+          "verification_status": "verified",
+          "totals": {
+            "net": 960,
+            "vat": 0,
+            "shipping": 100,
+            "services": 0,
+            "grand": 1060,
+            "lines": [
+              {
+                "id": 4,
+                "quote_id": 3,
+                "rfq_item_id": null,
+                "description": "ماسورة ٢ بوصة",
+                "qty": 2,
+                "unit_price": 480,
+                "currency": "EGP"
+              }
+            ],
+            "addOns": []
+          },
+          "version": 2,
+          "revised": true,
+          "intelligence": {
+            "landed_total": 1060,
+            "is_lowest": true,
+            "is_best_value": true,
+            "value_score": 0.3,
+            "delta_from_lowest": 0,
+            "percent_from_lowest": 0,
+            "ladder_position": 1
+          }
+        }
+      ],
+      "summary": {
+        "count": 1,
+        "lowest_landed": 1060,
+        "best_value_quote_id": 3,
+        "value_weights": {
+          "priceWeight": 0.6,
+          "leadWeight": 0.2,
+          "verifiedBonus": 0.1,
+          "warrantyBonus": 0.05,
+          "serviceBonus": 0.05
+        }
+      }
+    }
+  }
+}

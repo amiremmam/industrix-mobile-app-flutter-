@@ -72,6 +72,54 @@ void main() {
       expect(legs.map((l) => l['leg_number']).whereType<int>().toList(), containsAll(<int>[1, 2]));
     });
 
+    test('a negotiated RFQ carries a scoped clarification, two versions and a priced trail', () async {
+      // Phase 3's contract, checked against a payload captured from the backend rather
+      // than from a hand-written map: the fixture was produced by actually posting an
+      // RFQ, quoting it, asking a scoped clarification, answering it and revising the
+      // price. An empty or invented fixture would pin nothing.
+      final api = _clientServing('rfq_negotiation');
+      // `get()` already unwraps the `{data: ...}` envelope, so this IS the payload.
+      final payload = await api.get('/rfqs/1') as Map<String, dynamic>;
+
+      final clarification = (payload['clarification'] as Map).cast<String, dynamic>();
+      expect(clarification['scope'], 'one_supplier',
+          reason: 'a clarification addressed to one supplier must say so, or the screen cannot tell');
+      expect(clarification['status'], 'answered');
+      expect(clarification['answer'], isA<String>());
+
+      final versions = (payload['versions'] as List).cast<Map<String, dynamic>>();
+      expect(versions.length, 2, reason: 'one original plus one revision');
+      // Oldest first, head last and marked current — "version 2 of 2" is only
+      // answerable if the listing includes the head.
+      expect(versions.first['version'], 1);
+      expect(versions.last['current'], isTrue);
+      expect(versions.where((v) => v['current'] == true).length, 1);
+      // Every version carries its own totals: a version without a price is not evidence
+      // of anything, and a null here shipped once.
+      for (final v in versions) {
+        final totals = (v['snapshot'] as Map)['totals'] as Map?;
+        expect(totals, isNotNull, reason: 'version ${v['version']} has no totals');
+        expect(totals!['net'], isA<num>());
+      }
+
+      final trail = (payload['negotiation'] as List).cast<Map<String, dynamic>>();
+      final kinds = trail.map((e) => e['kind']).toList();
+      expect(kinds, containsAll(<String>['clarify', 'answer', 'revise']),
+          reason: 'the trail must record the negotiation, got $kinds');
+      final revise = trail.firstWhere((e) => e['kind'] == 'revise');
+      expect(revise['amount_before'], isA<num>());
+      expect(revise['amount_after'], isA<num>());
+      expect((revise['amount_after'] as num) < (revise['amount_before'] as num), isTrue,
+          reason: 'this fixture is a supplier coming DOWN in price');
+
+      // The comparison reads the head and marks it revised — the buyer's screen.
+      final compare = (payload['compare'] as Map).cast<String, dynamic>();
+      final row = (compare['quotes'] as List).first as Map<String, dynamic>;
+      expect(row['revised'], isTrue);
+      expect(row['version'], 2);
+      expect((row['totals'] as Map)['net'], isA<num>());
+    });
+
     test('a service order carries an owner, a state and an amount', () async {
       // Phase 1's acceptance test, checked from the client side: the order the app
       // renders must have someone who is responsible and a state they can advance.

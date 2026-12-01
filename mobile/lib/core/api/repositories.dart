@@ -91,6 +91,59 @@ class TradingRepository {
   Future<Map<String, dynamic>> acceptQuote(int quoteId) async =>
       (await _api.post('/quotes/$quoteId/accept', {})) as Map<String, dynamic>;
 
+  // ── Phase 3: negotiation ──────────────────────────────────────────────────
+  // These read what the server already records: a thread of questions, an offer's
+  // versions, and the events that moved the price. The client never decides what is
+  // visible — a competitor's thread comes back as an empty list or a 404, and this
+  // layer has no way to ask for it.
+
+  /// Clarifications visible to the caller. A thread addressed to another supplier is
+  /// simply absent, so the screen cannot leak it by accident.
+  Future<List<Map<String, dynamic>>> clarifications(int rfqId) async {
+    final data = await _api.get('/rfqs/$rfqId/clarifications') as List;
+    return data.cast<Map<String, dynamic>>();
+  }
+
+  Future<Map<String, dynamic>> askClarification(int rfqId, String body, {int? quoteId}) async =>
+      (await _api.post('/rfqs/$rfqId/clarifications',
+          {'body': body, if (quoteId != null) 'quote_id': quoteId})) as Map<String, dynamic>;
+
+  Future<Map<String, dynamic>> answerClarification(int clarificationId, String answer) async =>
+      (await _api.post('/clarifications/$clarificationId/answer', {'answer': answer}))
+          as Map<String, dynamic>;
+
+  /// Every version of a quote, oldest first, with the current head last.
+  Future<List<Map<String, dynamic>>> quoteVersions(int quoteId) async {
+    final data = await _api.get('/quotes/$quoteId/versions') as List;
+    return data.cast<Map<String, dynamic>>();
+  }
+
+  /// The negotiation trail for an RFQ, scoped server-side to what the caller may see.
+  Future<List<Map<String, dynamic>>> negotiation(int rfqId) async {
+    final data = await _api.get('/rfqs/$rfqId/negotiation') as List;
+    return data.cast<Map<String, dynamic>>();
+  }
+
+  /// Revise an offer. `expectedVersion` is sent so the server can refuse a stale
+  /// write instead of silently overwriting someone else's revision.
+  Future<Map<String, dynamic>> reviseQuote(int quoteId, Map<String, dynamic> body, {int? expectedVersion}) async =>
+      (await _api.post('/quotes/$quoteId/revise',
+          {...body, if (expectedVersion != null) 'expected_version': expectedVersion}))
+          as Map<String, dynamic>;
+
+  Future<Map<String, dynamic>> withdrawQuote(int quoteId, {String? note}) async =>
+      (await _api.post('/quotes/$quoteId/withdraw', {if (note != null) 'note': note}))
+          as Map<String, dynamic>;
+
+  Future<Map<String, dynamic>> rejectQuote(int quoteId, String reason) async =>
+      (await _api.post('/quotes/$quoteId/reject', {'reason': reason})) as Map<String, dynamic>;
+
+  /// Close an RFQ without awarding it. The server rejects every live quote, so nothing
+  /// is left dangling in `submitted`.
+  Future<Map<String, dynamic>> closeRfq(int rfqId, {String? reason}) async =>
+      (await _api.post('/rfqs/$rfqId/close', {if (reason != null) 'reason': reason}))
+          as Map<String, dynamic>;
+
   Future<Paged> notifications() async => Paged.from(await _api.getEnvelope('/notifications?limit=50'));
 
   Future<void> markNotificationsRead() async => _api.patch('/notifications/read-all', {});

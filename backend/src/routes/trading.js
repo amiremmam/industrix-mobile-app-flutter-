@@ -18,6 +18,7 @@ const flags = require('../flags');
 // Phase 1: a charged service becomes a request with an owner. `createServiceRequest`
 // returns null when `services.installation` is dark, which is how checkout keeps its
 // exact previous behaviour with the flag off.
+const negotiation = require('../negotiation');
 const serviceEngine = require('../services');
 const createServiceRequest = (args) => serviceEngine.createRequestForCartLine(args);
 const supplierCapable = (companyId, capability) => serviceEngine.isEligible(companyId, capability).eligible;
@@ -619,6 +620,11 @@ router.get('/rfqs/:id/compare', authRequired, (req, res, next) => {
         supplier_ar: visible.showSupplierNames ? q.supplier_ar : null,
         verification_status: visible.showSupplierNames ? q.verification_status : null,
         totals: quoteTotals(q.id),
+        // Phase 3: a revised offer must be visibly a revision in the comparison. A
+        // price that silently changes between two reads is worse than no comparison:
+        // the buyer cannot tell "the price moved" from "I misread it".
+        version: Number(q.current_version || 1),
+        revised: Number(q.current_version || 1) > 1,
         intelligence: intel ? {
           landed_total: intel.landed_total,
           is_lowest: intel.is_lowest,
@@ -1334,3 +1340,125 @@ router.get('/master-orders/:id/payments', authRequired, (req, res, next) => {
 });
 
 module.exports = router;
+
+// ── Phase 3: RFQ depth ─────────────────────────────────────────────────────
+// Clarifications, versions, withdrawal, rejection and closure without award.
+//
+// The engine (src/negotiation.js) owns visibility and immutability; these routes own
+// the HTTP contract. Note what is absent: no route accepts a `visibility` field,
+// because a thread's addressee IS its visibility and a second field could disagree.
+
+/**
+ * Roadmap flag gate. `requireFeature` decides whether the caller's ACCOUNT may do a
+ * kind of thing; it is not the phase switch. A phase lands dark, so every route added
+ * by a phase must also check `flags.isEnabled` — using `requireFeature` for both was a
+ * category error in my first draft of these routes.
+ */
+const requireFlag = (key) => (req, res, next) => {
+  if (!flags.isEnabled(key)) {
+    return next(forbidden(`${key} is not enabled on this deployment`));
+  }
+  next();
+};
+
+router.post('/rfqs/:id/clarifications', authRequired, requireFlag('rfq.negotiation'),
+  validate(z.object({
+    body: z.string().min(3).max(4000),
+    quote_id: z.number().int().positive().optional(),
+  })), (req, res, next) => {
+    try {
+      const d = req.validated;
+      res.status(201).json({
+        data: negotiation.askClarification(req.user.id, Number(req.params.id),
+          { body: d.body, quoteId: d.quote_id ?? null }, req.ip),
+      });
+    } catch (e) { next(e); }
+  });
+
+router.get('/rfqs/:id/clarifications', authRequired, (req, res, next) => {
+  try {
+    res.json({ data: negotiation.listClarifications(req.user.id, Number(req.params.id)) });
+  } catch (e) { next(e); }
+});
+
+router.post('/clarifications/:id/answer', authRequired, requireFlag('rfq.negotiation'),
+  validate(z.object({ answer: z.string().min(1).max(4000) })), (req, res, next) => {
+    try {
+      res.status(201).json({
+        data: negotiation.answerClarification(req.user.id, Number(req.params.id), req.validated, req.ip),
+      });
+    } catch (e) { next(e); }
+  });
+
+const reviseSchema = z.object({
+  // Optional in the body but enforced when present; the engine also refuses a stale
+  // version on the quote itself. Two people revising at once must not lose one's work.
+  expected_version: z.number().int().positive().optional(),
+  // Same shapes as quoteSchema, so a revision cannot invent a field that submission
+  // would have rejected.
+  lines: z.array(z.object({
+    rfq_item_id: z.number().int().nullable().optional(), description: z.string().min(1),
+    qty: z.number().positive().default(1), unit_price: z.number().nonnegative(),
+    currency: z.string().length(3).default('EGP'),
+  })).min(1),
+  add_ons: z.array(z.object({
+    kind: z.string().min(1), amount: z.number().nonnegative().default(0),
+    currency: z.string().length(3).default('EGP'), note: z.string().optional(),
+  })).optional(),
+  delivery_governorate_ids: z.array(z.number().int().positive()).optional(),
+  validity_days: z.number().int().positive().optional(),
+  lead_days: z.number().int().nonnegative().optional(),
+  warranty: z.string().max(200).optional(),
+  payment_terms: z.string().max(500).optional(),
+  notes: z.string().max(2000).optional(),
+  includes_shipping: z.boolean().optional(),
+  shipping_price: z.number().nonnegative().optional(),
+  paid_delivery: z.boolean().optional(),
+  installation_available: z.boolean().optional(),
+  installation_scope: z.string().max(2000).optional(),
+  installation_days: z.number().int().nonnegative().optional(),
+  note: z.string().max(1000).optional(),
+});
+router.post('/quotes/:id/revise', authRequired, requireFlag('rfq.negotiation'),
+  validate(reviseSchema), (req, res, next) => {
+    try {
+      res.status(201).json({
+        data: negotiation.reviseQuote(req.user.id, Number(req.params.id), req.validated, req.ip, quoteTotals),
+      });
+    } catch (e) { next(e); }
+  });
+
+router.get('/quotes/:id/versions', authRequired, (req, res, next) => {
+  try {
+    res.json({ data: negotiation.listVersions(req.user.id, Number(req.params.id), quoteTotals) });
+  } catch (e) { next(e); }
+});
+
+router.post('/quotes/:id/withdraw', authRequired, requireFlag('rfq.negotiation'),
+  validate(z.object({ note: z.string().max(1000).optional() })), (req, res, next) => {
+    try {
+      res.json({ data: negotiation.withdrawQuote(req.user.id, Number(req.params.id), req.validated, req.ip) });
+    } catch (e) { next(e); }
+  });
+
+router.post('/quotes/:id/reject', authRequired, requireFlag('rfq.negotiation'),
+  validate(z.object({ reason: z.string().min(1).max(1000) })), (req, res, next) => {
+    try {
+      res.json({ data: negotiation.rejectQuote(req.user.id, Number(req.params.id), req.validated, req.ip) });
+    } catch (e) { next(e); }
+  });
+
+router.post('/rfqs/:id/close', authRequired, requireFlag('rfq.negotiation'),
+  validate(z.object({ reason: z.string().max(1000).optional() })), (req, res, next) => {
+    try {
+      res.status(200).json({
+        data: negotiation.closeWithoutAward(req.user.id, Number(req.params.id), req.validated, req.ip),
+      });
+    } catch (e) { next(e); }
+  });
+
+router.get('/rfqs/:id/negotiation', authRequired, (req, res, next) => {
+  try {
+    res.json({ data: negotiation.negotiationTrail(req.user.id, Number(req.params.id)) });
+  } catch (e) { next(e); }
+});

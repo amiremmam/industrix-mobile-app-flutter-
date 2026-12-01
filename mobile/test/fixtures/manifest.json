@@ -77,5 +77,16 @@
       "legs",
       "root_shipment_id"
     ]
+  },
+  {
+    "name": "rfq_negotiation",
+    "shape": "object",
+    "keys": [
+      "clarification",
+      "compare",
+      "negotiation",
+      "rfq",
+      "versions"
+    ]
   }
 ]
