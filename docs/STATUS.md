@@ -2,11 +2,11 @@
 
 **Last updated:** 2026-11-27 (Phase 4 — financial architecture)
 **Branch of record:** `arena/0ea29feb-industrix-mobile-app-flutter`
-**Commit of record:** `24697dd` on the branch
-**CI evidence of record:** run **`46550043506`** at `24697dd` — **all four jobs
+**Commit of record:** `969254c` on the branch
+**CI evidence of record:** run **`46554798247`** at `969254c` — **all four jobs
 green** (Backend SQLite + PostgreSQL parity · Backend on a real PostgreSQL 16
 service · Docker build/boot/fail-closed · Flutter analyze + tests + APK).
-**Local test evidence:** `npm test` **297/297**, `npm run test:pg` **179/179**
+**Local test evidence:** `npm test` **310/310**, `npm run test:pg` **192/192**
 (real PostgreSQL 16.16),
 `npm audit --audit-level=high` **0 vulnerabilities**, zero skips.
 
@@ -41,6 +41,8 @@ Every marketplace commit has its own green run:
 | `bcb806c` | `46548299827` | backend 3/3 green; Flutter red — the widget test tapped below the fold |
 | `aa0ac0b` | `46549212312` | 4/4 — the fix, plus CI now emits the full exception block |
 | `24697dd` | `46550043506` | 4/4 — the docs commit, verified rather than assumed |
+| `5233f52` | `46554126742` | backend 3/3 green; Flutter red — the finance test asserted Arabic wording a bare `MaterialApp` cannot resolve |
+| `969254c` | `46554798247` | 4/4 — the fix, plus a localisation lesson re-learned and recorded |
 
 > **Correction of an earlier entry in this file.** It said CI had not run on the
 > marketplace work. That was wrong: the workflows fire on every push and the runs
