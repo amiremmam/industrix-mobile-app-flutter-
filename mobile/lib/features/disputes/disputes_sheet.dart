@@ -201,11 +201,15 @@ class _DisputeDetailState extends State<_DisputeDetail> {
         if (id is! num) throw const FormatException('Missing file id');
         // Persist before testing mounted: closing the sheet during upload must
         // not lose a successfully returned file ID.
+        if (mounted) {
+          _pendingFileId = id.toInt();
+          _pendingFileName = file.name;
+        }
         await _pending.save(pendingKey, id.toInt(), file.name);
         if (!mounted) return;
-        _pendingFileId = id.toInt();
-        _pendingFileName = file.name;
       }
+      // Persist again before a retry if a previous secure-store write failed.
+      await _pending.save(pendingKey, _pendingFileId!, _pendingFileName!);
       // If this second request fails, keep the uploaded ID for a retry instead of
       // silently uploading another private file every time the user retries.
       await widget.repo.addDisputeFile(widget.id, _pendingFileId!);
