@@ -661,16 +661,25 @@ void _shipmentLegsSheetTests() {
     // The obligation itself is present, with its basis.
     expect(find.textContaining('net'), findsOneWidget,
         reason: 'the basis must be visible: ${_allTexts(tester)}');
-    // And the absence is flagged by a chip carrying the "not set" wording.
+    // And the absence is flagged by a chip — with the help icon, which is the widget
+    // that distinguishes "nobody set this" from a number.
+    //
+    // NOT by asserting the Arabic wording. A bare MaterialApp with only
+    // DefaultMaterialLocalizations resolves `Localizations.localeOf` to ENGLISH even
+    // when `locale: Locale('ar')` is set, because those delegates only carry English —
+    // so the chip rendered its English string and a wording assertion failed on a
+    // screen that was behaving correctly. Assert the structure.
     final chips = tester.widgetList<Chip>(find.byType(Chip)).toList();
     expect(chips.length, 1, reason: 'exactly one chip: the unset commission');
-    final chipText = (chips.first.label as Text).data ?? '';
-    expect(chipText.contains('غير'), isTrue,
-        reason: 'the chip must say the commission is NOT set, in Arabic: $chipText');
-    // Never a zero rendered as a commission figure.
+    expect(find.byIcon(Icons.help_outline), findsOneWidget,
+        reason: 'the unset commission must be marked as a question, not rendered as a figure');
+    // Never a zero rendered as a commission figure — the whole point of the phase.
     final texts = tester.widgetList<Text>(find.byType(Text)).map((t) => t.data).whereType<String>().toList();
-    expect(texts.any((t) => t.contains('0.00') && t.contains('عمولة')), isFalse,
+    expect(texts.any((t) => t.contains('0.00') && (t.contains('عمولة') || t.contains('ommission'))), isFalse,
         reason: 'a 0.00 commission line would be a lie: ${_allTexts(tester)}');
+    // The obligation's own amount IS shown, because that number is real.
+    expect(texts.any((t) => t.contains('1,000') || t.contains('1000')), isTrue,
+        reason: 'the payable amount must appear: ${_allTexts(tester)}');
   });
 
   testWidgets('a withheld settlement is marked withheld rather than shown as payable', (tester) async {
