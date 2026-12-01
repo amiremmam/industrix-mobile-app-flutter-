@@ -154,6 +154,9 @@ void main() {
       expect((ratings['ratings'] as List).any((r) => r['id'] == ratingId), isTrue);
     });
 
+    // Close the nested moderator sheet before replacing the app under test.
+    Navigator.of(tester.element(find.text('Rating visible'))).pop();
+    await tester.pumpAndSettle();
     await tester.pumpWidget(MaterialApp(home: Scaffold(body: DisputesSheet(api: user, orderId: disputeOrder))));
     await waitUntil(tester, () => find.text('Open dispute').evaluate().isNotEmpty, 'disputes');
     await tester.enterText(find.widgetWithText(TextField, 'Dispute reason'), 'Live delivery issue');
