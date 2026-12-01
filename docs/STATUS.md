@@ -5,7 +5,8 @@
 > `e5d3feb` passed all four jobs, including the real Flutter-widget-to-disposable-
 > backend product, rating and dispute journeys. See `docs/phases/06-scope.md` for current
 > evidence, limitations, and remaining acceptance work. Mandatory snapshot follow-up
-> locally passed SQLite 342/342 runnable tests (2 skipped); CI is pending. The web
+> passed SQLite 342/342 runnable tests (2 skipped); CI `46730663670` at `e387397`
+> passed all four jobs, including real PostgreSQL and Flutter. The web
 > admin dispute workflow remains an acceptance gap. Older counts and claims
 > below are historical, not the present branch state.
 

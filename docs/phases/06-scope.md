@@ -229,7 +229,9 @@ Clients must first GET `/companies/:id/interests`, then send `expected_snapshot`
 this is a breaking API change for older clients. Provider writes without geography
 remain compatible. Both paths check under the company lock. This does not assert
 coverage of arbitrary direct database writers. SQLite multiprocess behavior is not
-proven. Local SQLite follow-up: 342 passed, two skipped; CI for this change pending.
+proven. Local SQLite follow-up: 342 passed, two skipped. CI run 46730663670 at
+`e387397` passed all four jobs: SQLite/parity, real PostgreSQL 16, Flutter
+analysis/tests/live backend/APK, and Docker.
 
 **Acceptance review gap:** the web admin dispute view treats the unwrapped list as
 `d.data`, and its sole button starts review rather than showing evidence/history or
