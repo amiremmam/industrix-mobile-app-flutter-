@@ -813,6 +813,7 @@ void _shipmentLegsSheetTests() {
       expect(req.url.path, endsWith('/companies/42/interests'));
       if (req.method == 'PATCH') sent = jsonDecode(req.body) as Map<String, dynamic>;
       return http.Response(jsonEncode({'data': {
+        'snapshot': 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
         'profile': {'accepting_requests': 1, 'availability': 'available'},
         'taxonomy_detail': [{'name_ar': 'مضخات', 'name_en': 'Pumps'}],
         'governorates': [{'name_ar': 'القاهرة', 'name_en': 'Cairo'}],
@@ -827,7 +828,7 @@ void _shipmentLegsSheetTests() {
     await tester.scrollUntilVisible(find.text('Save'), 180, scrollable: find.byType(Scrollable).first);
     await tester.tap(find.text('Save'));
     await tester.pumpAndSettle();
-    expect(sent, {'accepting_requests': false, 'availability': 'available'});
+    expect(sent, {'expected_snapshot': 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa', 'accepting_requests': false, 'availability': 'available'});
   });
 
   testWidgets('disputes show only the returned list and use the order endpoint', (tester) async {

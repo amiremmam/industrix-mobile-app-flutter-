@@ -6,7 +6,8 @@
 // mere member may read it, and no company may ever touch another's.
 // ─────────────────────────────────────────────────────────────────────────────
 const { get, run, query, transaction } = require('./db');
-const { notFound, badRequest, conflict, forbidden } = require('./errors');
+const crypto = require('node:crypto');
+const { ApiError, notFound, badRequest, conflict, forbidden } = require('./errors');
 const { audit } = require('./audit');
 
 const AVAILABILITY = ['available', 'limited', 'unavailable'];
@@ -48,6 +49,9 @@ function assertCompanyMember(req, companyId) {
 
 /** Full profile + taxonomy interests + optimisations + notification settings. */
 function getProfile(companyId) {
+  return transaction(() => {
+  // One lock shared by all writers of the interest profile and service areas.
+  if (!run('UPDATE companies SET id = id WHERE id = ? AND deleted_at IS NULL', [companyId]).changes) throw notFound('Company');
   const company = get('SELECT id, name_ar, name_en, type, verification_status FROM companies WHERE id = ? AND deleted_at IS NULL',
     [companyId]);
   if (!company) throw notFound('Company');
@@ -69,7 +73,15 @@ function getProfile(companyId) {
   const notifications = get('SELECT * FROM company_notification_settings WHERE company_id = ?', [companyId])
     || { company_id: Number(companyId), matched_requests: 1, quote_updates: 1, order_updates: 1 };
 
+  // Hash only editable values and stable IDs, not timestamps or localized labels.
+  const scalar = Object.keys(profileSchema).map((key) => profile[key] ?? null);
+  const pairs = taxonomy.map((r) => [Number(r.taxonomy_node_id), Number(r.is_primary)]).sort((a, b) => a[0] - b[0]);
+  const areaIds = areas.map((r) => Number(r.governorate_id)).sort((a, b) => a - b);
+  const optOutIds = optOuts.map((r) => Number(r.taxonomy_node_id)).sort((a, b) => a - b);
+  const notify = ['matched_requests', 'quote_updates', 'order_updates'].map((key) => Number(notifications[key]));
+  const snapshot = crypto.createHash('sha256').update(JSON.stringify([Number(companyId), scalar, pairs, areaIds, optOutIds, notify])).digest('hex');
   return {
+    snapshot,
     company,
     profile,
     taxonomy_nodes: taxonomy.map((r) => Number(r.taxonomy_node_id)),
@@ -81,6 +93,7 @@ function getProfile(companyId) {
     notifications,
     completeness: completeness({ profile, taxonomy, areas }),
   };
+  });
 }
 
 /**
@@ -104,6 +117,10 @@ function saveProfile(companyId, d, actorUserId, reqIp) {
     throw badRequest(`availability must be one of ${AVAILABILITY.join(', ')}`);
   }
   return transaction(() => {
+    if (!run('UPDATE companies SET id = id WHERE id = ? AND deleted_at IS NULL', [companyId]).changes) throw notFound('Company');
+    if (d.expected_snapshot !== undefined && d.expected_snapshot !== getProfile(companyId).snapshot) {
+      throw new ApiError(409, 'INTERESTS_STALE', 'Interest profile changed; reload and review before saving');
+    }
     const before = get('SELECT * FROM supplier_interest_profiles WHERE company_id = ?', [companyId]);
     const effectiveMin = d.min_qty !== undefined ? d.min_qty : before?.min_qty;
     const effectiveMax = d.max_qty !== undefined ? d.max_qty : before?.max_qty;

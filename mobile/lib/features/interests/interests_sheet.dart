@@ -32,6 +32,8 @@ class _InterestsSheetState extends State<InterestsSheet> {
   Map<int, Map<String, dynamic>> _areas = {};
   bool _categoriesChanged = false;
   bool _areasChanged = false;
+  bool _conflict = false;
+  String? _snapshot;
   int? _primary;
 
   @override
@@ -50,6 +52,12 @@ class _InterestsSheetState extends State<InterestsSheet> {
     final profile = (data['profile'] as Map<String, dynamic>?) ?? {};
     final accepting = profile['accepting_requests'];
     final availability = profile['availability'];
+    final snapshot = data['snapshot'];
+    if (snapshot is! String || !RegExp(r'^[0-9a-f]{64}$').hasMatch(snapshot)) {
+      throw const FormatException('Missing interest snapshot');
+    }
+    _snapshot = snapshot;
+    _conflict = false;
     _data = data;
     _min.text = profile['min_qty']?.toString() ?? '';
     _max.text = profile['max_qty']?.toString() ?? '';
@@ -98,7 +106,7 @@ class _InterestsSheetState extends State<InterestsSheet> {
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(AppStrings.get('interestNumericInvalid', locale))));
       return;
     }
-    final changes = <String, dynamic>{'accepting_requests': _accepting, 'availability': _availability};
+    final changes = <String, dynamic>{'expected_snapshot': _snapshot, 'accepting_requests': _accepting, 'availability': _availability};
     for (final key in _dirtyNumbers) {
       changes[key] = key == 'lead_days' ? parsed[key]?.toInt() : parsed[key];
     }
@@ -113,10 +121,11 @@ class _InterestsSheetState extends State<InterestsSheet> {
       if (!mounted) return;
       setState(() { _apply(data); _saving = false; });
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(AppStrings.get('interestSaved', locale))));
-    } catch (_) {
+    } catch (e) {
       if (!mounted) return;
-      setState(() => _saving = false);
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(AppStrings.get('interestSaveFailed', locale))));
+      setState(() { _saving = false; _conflict = e is ApiException && e.code == 'INTERESTS_STALE'; });
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(AppStrings.get(
+        _conflict ? 'interestConflict' : 'interestSaveFailed', locale))));
     }
   }
 
@@ -163,6 +172,10 @@ class _InterestsSheetState extends State<InterestsSheet> {
         : ListView(padding: const EdgeInsets.all(16), children: [
             Text(AppStrings.get('supplierInterests', locale), style: Theme.of(context).textTheme.titleLarge),
             if (!widget.canEdit) Text(AppStrings.get('interestReadOnly', locale)),
+            if (_conflict) Column(children: [
+              Text(AppStrings.get('interestConflict', locale)),
+              TextButton(onPressed: _load, child: Text(AppStrings.get('interestReloadDiscard', locale))),
+            ]),
             SwitchListTile(
               title: Text(AppStrings.get('interestAccepting', locale)),
               value: _accepting,
@@ -197,7 +210,7 @@ class _InterestsSheetState extends State<InterestsSheet> {
             _numberField('interestCapacity', 'monthly_capacity', _capacity, locale),
             _numberField('interestLead', 'lead_days', _lead, locale),
             if (widget.canEdit) ElevatedButton(
-              onPressed: _saving ? null : _save,
+              onPressed: _saving || _conflict ? null : _save,
               child: Text(AppStrings.get('save', locale)),
             ),
           ]));

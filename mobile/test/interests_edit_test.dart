@@ -14,7 +14,8 @@ void main() {
       Object data;
       if (req.url.path.endsWith('/companies/42/interests')) {
         if (req.method == 'PATCH') saved = jsonDecode(req.body) as Map<String, dynamic>;
-        data = {'profile': {'accepting_requests': 1, 'availability': 'available', 'min_qty': 2, 'max_qty': 10, 'monthly_capacity': null, 'lead_days': 3},
+        data = {'snapshot': 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
+        'profile': {'accepting_requests': 1, 'availability': 'available', 'min_qty': 2, 'max_qty': 10, 'monthly_capacity': null, 'lead_days': 3},
           'taxonomy_detail': [{'taxonomy_node_id': 1, 'is_primary': 1, 'name_en': 'Old', 'name_ar': 'قديم'}],
           'governorates': [{'governorate_id': 1, 'name_en': 'Cairo', 'name_ar': 'القاهرة'}]};
       } else if (req.url.path.endsWith('/taxonomy/nodes')) {
@@ -47,7 +48,7 @@ void main() {
     await tester.scrollUntilVisible(find.text('Save'), 180, scrollable: find.byType(Scrollable).first);
     await tester.tap(find.text('Save'));
     await tester.pumpAndSettle();
-    expect(saved, {'accepting_requests': true, 'availability': 'available', 'monthly_capacity': 40,
+    expect(saved, {'expected_snapshot': 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa', 'accepting_requests': true, 'availability': 'available', 'monthly_capacity': 40,
       'taxonomy_node_ids': [1, 2], 'primary_node_id': 1, 'governorate_ids': [1, 2]});
   });
   testWidgets('member cannot edit and invalid ranges never submit', (tester) async {
@@ -55,6 +56,7 @@ void main() {
     final client = MockClient((req) async {
       if (req.method == 'PATCH') writes++;
       return http.Response(jsonEncode({'data': {
+        'snapshot': 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
         'profile': {'accepting_requests': 1, 'availability': 'available', 'min_qty': 2, 'max_qty': 10},
         'taxonomy_detail': [], 'governorates': [],
       }}), 200, headers: {'content-type': 'application/json'});
@@ -76,6 +78,38 @@ void main() {
     await tester.pumpAndSettle();
     expect(writes, 0);
     expect(find.textContaining('minimum no greater than maximum'), findsOneWidget);
+  });
+
+  testWidgets('stale edit requires explicit reload and keeps the local draft', (tester) async {
+    var writes = 0;
+    final client = MockClient((req) async {
+      if (req.method == 'PATCH') {
+        writes++;
+        return http.Response(jsonEncode({'error': {'code': 'INTERESTS_STALE', 'message': 'changed'}}), 409,
+          headers: {'content-type': 'application/json'});
+      }
+      return http.Response(jsonEncode({'data': {
+        'snapshot': 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
+        'profile': {'accepting_requests': 1, 'availability': 'available', 'min_qty': 2, 'max_qty': 10},
+        'taxonomy_detail': [], 'governorates': [],
+      }}), 200, headers: {'content-type': 'application/json'});
+    });
+    final api = ApiClient(client: client, store: MemoryTokenStore());
+    await tester.pumpWidget(MaterialApp(home: Scaffold(body: InterestsSheet(api: api, companyId: 42, canEdit: true))));
+    await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(find.widgetWithText(TextField, 'Minimum quantity'), 180, scrollable: find.byType(Scrollable).first);
+    await tester.enterText(find.widgetWithText(TextField, 'Minimum quantity'), '3');
+    await tester.scrollUntilVisible(find.text('Save'), 180, scrollable: find.byType(Scrollable).first);
+    await tester.tap(find.text('Save'));
+    await tester.pumpAndSettle();
+    expect(writes, 1);
+    expect(tester.widget<TextField>(find.widgetWithText(TextField, 'Minimum quantity')).controller!.text, '3');
+    expect(tester.widget<ElevatedButton>(find.widgetWithText(ElevatedButton, 'Save')).onPressed, isNull);
+    await tester.scrollUntilVisible(find.text('Reload and discard local changes'), -180, scrollable: find.byType(Scrollable).first);
+    await tester.tap(find.text('Reload and discard local changes'));
+    await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(find.widgetWithText(TextField, 'Minimum quantity'), 180, scrollable: find.byType(Scrollable).first);
+    expect(tester.widget<TextField>(find.widgetWithText(TextField, 'Minimum quantity')).controller!.text, '2');
   });
 
 }

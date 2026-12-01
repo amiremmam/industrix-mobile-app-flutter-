@@ -20,6 +20,7 @@ const { notifyMatchedSuppliers } = require('../notifications');
 const router = express.Router();
 
 const profileBody = z.object({
+  expected_snapshot: z.string().regex(/^[0-9a-f]{64}$/).optional(),
   min_qty: z.number().nonnegative().nullable().optional(),
   max_qty: z.number().nonnegative().nullable().optional(),
   monthly_capacity: z.number().nonnegative().nullable().optional(),

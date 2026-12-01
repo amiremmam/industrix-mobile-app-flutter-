@@ -10,7 +10,7 @@ const express = require('express');
 const { z } = require('zod');
 const { authRequired, requirePermission } = require('../auth');
 const { validate } = require('../validation');
-const { get, query, run } = require('../db');
+const { get, query, run, transaction } = require('../db');
 const { badRequest, notFound, forbidden } = require('../errors');
 const services = require('../services');
 const { audit } = require('../audit');
@@ -77,14 +77,18 @@ router.post('/providers/me', authRequired, validate(capabilitySchema), (req, res
     if (!owned.includes(target) && !req.roles.includes('super_admin')) {
       throw forbidden('Only an owner of the company can declare a capability');
     }
-    const profile = services.declareCapability(req.user.id, target, d, req.ip);
-    // Coverage lives in company_service_areas, the table that already exists for it.
-    if (d.governorate_ids) {
-      run('DELETE FROM company_service_areas WHERE company_id = ?', [target]);
-      for (const g of d.governorate_ids) {
-        run('INSERT INTO company_service_areas (company_id, governorate_id) VALUES (?,?)', [target, g]);
+    const profile = transaction(() => {
+      // Serialize with interest edits, which share the same service-area rows.
+      if (!run('UPDATE companies SET id = id WHERE id = ? AND deleted_at IS NULL', [target]).changes) throw notFound('Company');
+      const result = services.declareCapability(req.user.id, target, d, req.ip);
+      if (d.governorate_ids) {
+        run('DELETE FROM company_service_areas WHERE company_id = ?', [target]);
+        for (const g of d.governorate_ids) {
+          run('INSERT INTO company_service_areas (company_id, governorate_id) VALUES (?,?)', [target, g]);
+        }
       }
-    }
+      return result;
+    });
     res.status(201).json({ data: profile });
   } catch (e) { next(e); }
 });

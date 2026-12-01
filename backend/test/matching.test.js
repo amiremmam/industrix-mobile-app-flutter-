@@ -462,3 +462,27 @@ test('interests: partial updates validate merged state and support clearing null
   assert.equal(cleared.json.data.profile.max_qty, null);
   assert.deepEqual(cleared.json.data.taxonomy_nodes, [NODE.pumps]);
 });
+
+test('interests: stale concurrent edits conflict instead of replacing the newer selection', async () => {
+  const url = `/companies/${fx.supplierCompany}/interests`;
+  const setup = await call('PATCH', url, { governorate_ids: [] }, tok.supplier);
+  assert.equal(setup.status, 200);
+  const a = await call('GET', url, undefined, tok.supplier);
+  const b = await call('GET', url, undefined, tok.supplier);
+  assert.match(a.json.data.snapshot, /^[0-9a-f]{64}$/);
+  assert.equal(a.json.data.snapshot, b.json.data.snapshot);
+  const first = await call('PATCH', url, { expected_snapshot: a.json.data.snapshot, governorate_ids: [fx.cairo] }, tok.supplier);
+  assert.equal(first.status, 200, JSON.stringify(first.json));
+  const stale = await call('PATCH', url, { expected_snapshot: b.json.data.snapshot, governorate_ids: [] }, tok.supplier);
+  assert.equal(stale.status, 409, JSON.stringify(stale.json));
+  assert.equal(stale.json.error.code, 'INTERESTS_STALE');
+  const current = await call('GET', url, undefined, tok.supplier);
+  assert.deepEqual(current.json.data.governorate_ids, [fx.cairo]);
+  assert.notEqual(current.json.data.snapshot, b.json.data.snapshot);
+  // Service provider coverage shares the same table and invalidates the snapshot.
+  const provider = await call('POST', '/providers/me', { company_id: Number(fx.supplierCompany), capability: 'installation', governorate_ids: [] }, tok.supplier);
+  assert.equal(provider.status, 201, JSON.stringify(provider.json));
+  const sharedStale = await call('PATCH', url, { expected_snapshot: current.json.data.snapshot, governorate_ids: [fx.cairo] }, tok.supplier);
+  assert.equal(sharedStale.status, 409, JSON.stringify(sharedStale.json));
+  assert.equal(sharedStale.json.error.code, 'INTERESTS_STALE');
+});

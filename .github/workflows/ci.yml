@@ -693,6 +693,7 @@ jobs:
           set -e
           export NODE_ENV=development PORT=4677 JWT_SECRET=flutter-live-ci-secret-0123456789
           export DATABASE_PATH="$RUNNER_TEMP/flutter-live.sqlite" UPLOAD_DIR="$RUNNER_TEMP/flutter-live-uploads"
+          export LIVE_FIXTURE_FILE="$RUNNER_TEMP/flutter-live-fixture.json"
           unset DATABASE_URL PG_URL
           cd ../backend
           npm ci
@@ -709,7 +710,7 @@ jobs:
           if [ "$ready" -ne 1 ]; then cat "$RUNNER_TEMP/flutter-live-server.log"; exit 1; fi
           cd ../mobile
           set +e
-          flutter test live_test/moderation_live_test.dart --reporter expanded --dart-define=LIVE_API_BASE=http://127.0.0.1:4677/api/v1 > live-test.log 2>&1
+          flutter test live_test/moderation_live_test.dart --reporter expanded --dart-define=LIVE_API_BASE=http://127.0.0.1:4677/api/v1 --dart-define=LIVE_FIXTURE_FILE="$LIVE_FIXTURE_FILE" > live-test.log 2>&1
           code=$?
           set -e
           cat live-test.log
