@@ -684,6 +684,41 @@ jobs:
           path: mobile/test.log
           retention-days: 7
 
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+
+      - name: Live Flutter moderation against disposable backend
+        run: |
+          set -e
+          export NODE_ENV=development PORT=4677 JWT_SECRET=flutter-live-ci-secret-0123456789
+          export DATABASE_PATH="$RUNNER_TEMP/flutter-live.sqlite" UPLOAD_DIR="$RUNNER_TEMP/flutter-live-uploads"
+          unset DATABASE_URL PG_URL
+          cd ../backend
+          npm ci
+          node scripts/setup-mobile-live-fixture.js
+          node src/server.js > "$RUNNER_TEMP/flutter-live-server.log" 2>&1 &
+          server_pid=$!
+          trap 'kill "$server_pid" 2>/dev/null || true' EXIT
+          ready=0
+          for n in $(seq 1 60); do
+            if curl --fail --silent http://127.0.0.1:4677/api/v1/health > /dev/null; then ready=1; break; fi
+            if ! kill -0 "$server_pid" 2>/dev/null; then break; fi
+            sleep 1
+          done
+          if [ "$ready" -ne 1 ]; then cat "$RUNNER_TEMP/flutter-live-server.log"; exit 1; fi
+          cd ../mobile
+          set +e
+          flutter test live_test/moderation_live_test.dart --reporter expanded --dart-define=LIVE_API_BASE=http://127.0.0.1:4677/api/v1 > live-test.log 2>&1
+          code=$?
+          set -e
+          cat live-test.log
+          if [ "$code" -ne 0 ]; then
+            tail -n 80 live-test.log | cut -c1-900 | while IFS= read -r line; do echo "::error title=live-test::$line"; done
+            tail -n 30 "$RUNNER_TEMP/flutter-live-server.log"
+          fi
+          exit "$code"
+
       - name: Build dev APK (debug signing, local API)
         run: |
           set +e
