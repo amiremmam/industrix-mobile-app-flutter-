@@ -103,7 +103,9 @@ void main() {
     await tester.tap(find.text('Save'));
     await tester.pumpAndSettle();
     expect(writes, 1);
+    await tester.scrollUntilVisible(find.widgetWithText(TextField, 'Minimum quantity'), -180, scrollable: find.byType(Scrollable).first);
     expect(tester.widget<TextField>(find.widgetWithText(TextField, 'Minimum quantity')).controller!.text, '3');
+    await tester.scrollUntilVisible(find.text('Save'), 180, scrollable: find.byType(Scrollable).first);
     expect(tester.widget<ElevatedButton>(find.widgetWithText(ElevatedButton, 'Save')).onPressed, isNull);
     await tester.scrollUntilVisible(find.text('Reload and discard local changes'), -180, scrollable: find.byType(Scrollable).first);
     await tester.tap(find.text('Reload and discard local changes'));
