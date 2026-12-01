@@ -1,0 +1,39 @@
+{
+  "data": {
+    "master_order_id": 2,
+    "obligations": [
+      {
+        "id": 1,
+        "master_order_id": 2,
+        "party_kind": "supplier",
+        "party_company_id": 2,
+        "order_id": 3,
+        "currency": "EGP",
+        "basis_kind": "net",
+        "basis_amount": 1000,
+        "rate_bps": null,
+        "commission_amount": null,
+        "amount": 1000,
+        "status": "calculated",
+        "commission_code": "commission_not_configured"
+      }
+    ],
+    "settlements": [],
+    "events": [
+      {
+        "id": 1,
+        "master_order_id": 2,
+        "obligation_id": 1,
+        "settlement_id": null,
+        "kind": "obligation.calculated",
+        "actor_user_id": 1,
+        "amount_before": null,
+        "amount_after": 1000,
+        "reason": null,
+        "detail": "{\"party\":\"supplier\",\"basis\":\"net\"}",
+        "created_at": "<timestamp>"
+      }
+    ],
+    "policies": []
+  }
+}

@@ -5,6 +5,7 @@ import '../../core/l10n/app_strings.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/util/formatting.dart';
 import 'shipment_sheets.dart';
+import '../finance/finance_sheet.dart';
 import 'service_orders_sheet.dart';
 import 'shipment_legs_sheet.dart';
 
@@ -56,15 +57,28 @@ class _OrdersScreenState extends State<OrdersScreen> {
             alignment: AlignmentDirectional.centerEnd,
             child: Padding(
               padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
-              child: TextButton.icon(
-                onPressed: () => showModalBottomSheet<void>(
-                  context: context,
-                  isScrollControlled: true,
-                  builder: (_) => ServiceOrdersSheet(api: widget.api),
+              child: Row(mainAxisSize: MainAxisSize.min, children: [
+                TextButton.icon(
+                  onPressed: () => showModalBottomSheet<void>(
+                    context: context,
+                    isScrollControlled: true,
+                    builder: (_) => ServiceOrdersSheet(api: widget.api),
+                  ),
+                  icon: const Icon(Icons.handyman_outlined, size: 18),
+                  label: Text(AppStrings.get('serviceOrders', locale)),
                 ),
-                icon: const Icon(Icons.handyman_outlined, size: 18),
-                label: Text(AppStrings.get('serviceOrders', locale)),
-              ),
+                // Phase 4: what the caller is owed lives next to "what did I order",
+                // because that is the question it answers the second half of.
+                TextButton.icon(
+                  onPressed: () => showModalBottomSheet<void>(
+                    context: context,
+                    isScrollControlled: true,
+                    builder: (_) => FinanceSheet(api: widget.api),
+                  ),
+                  icon: const Icon(Icons.account_balance_wallet_outlined, size: 18),
+                  label: Text(AppStrings.get('finance', locale)),
+                ),
+              ]),
             ),
           ),
           Expanded(

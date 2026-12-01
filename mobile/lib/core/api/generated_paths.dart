@@ -48,6 +48,14 @@ class ApiRoutes {
     '/files',
     '/files/:id',
     '/files/:id/content',
+    '/finance/commission-policies',
+    '/finance/commission-policies/:id',
+    '/finance/master-orders/:id/events',
+    '/finance/master-orders/:id/obligations',
+    '/finance/me',
+    '/finance/refunds',
+    '/finance/settlements',
+    '/finance/settlements/:id/advance',
     '/geo/cities',
     '/geo/governorates',
     '/hub-consolidations',
@@ -131,6 +139,6 @@ class ApiRoutes {
   ];
 
   /// Every METHOD path pair, which is the granularity the server registers at.
-  static const int methodRegistrations = 138;
-  static const int distinctPaths = 118;
+  static const int methodRegistrations = 148;
+  static const int distinctPaths = 126;
 }

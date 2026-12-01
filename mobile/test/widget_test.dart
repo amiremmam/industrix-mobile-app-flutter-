@@ -11,6 +11,7 @@ import 'package:industrix/core/auth/auth_repository.dart';
 import 'package:industrix/core/storage/token_store.dart';
 import 'package:industrix/features/orders/service_orders_sheet.dart';
 import 'package:industrix/features/orders/shipment_legs_sheet.dart';
+import 'package:industrix/features/finance/finance_sheet.dart';
 import 'package:industrix/features/rfq/rfq_screen.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -143,6 +144,32 @@ MockClient negotiatedRfqMock() {
           200, headers: _json);
     }
     return http.Response(jsonEncode(data({})), 200, headers: _json);
+  });
+}
+
+
+/// The finance payload the app must render honestly: one obligation whose commission
+/// nobody has set, plus the platform line that does not exist because no rate applied.
+MockClient financeMock({bool withheld = false}) {
+  return MockClient((req) async {
+    return http.Response(
+        jsonEncode({
+          'data': {
+            'obligations': [
+              {
+                'id': 1, 'master_order_id': 4, 'party_kind': 'supplier', 'party_company_id': 2,
+                'currency': 'EGP', 'basis_kind': 'net', 'basis_amount': 1000,
+                'rate_bps': null, 'commission_amount': null,
+                'amount': 1000, 'status': withheld ? 'withheld' : 'calculated',
+                'commission_code': 'commission_not_configured',
+              },
+            ],
+            'settlements': const [],
+            'totals': {'receivable': 1000, 'payable': 0},
+          }
+        }),
+        200,
+        headers: _json);
   });
 }
 
@@ -615,5 +642,49 @@ void _shipmentLegsSheetTests() {
         reason: 'version 1 must be listed: ${_allTexts(tester)}');
     expect(find.widgetWithText(CircleAvatar, '2'), findsOneWidget,
         reason: 'version 2 must be listed: ${_allTexts(tester)}');
+  });
+
+  testWidgets('an unset commission is shown as unset, never as 0.00', (tester) async {
+    // The whole point of Phase 4 on a phone. Zero is a number; "nobody has set a rate" is
+    // a different fact. A screen that prints 0.00 has told the user a rate exists and is
+    // zero — which is precisely the fiction the backend refuses to record.
+    await tester.pumpWidget(MaterialApp(
+      locale: const Locale('ar'),
+      localizationsDelegates: const [
+        DefaultMaterialLocalizations.delegate,
+        DefaultWidgetsLocalizations.delegate,
+      ],
+      home: Scaffold(body: FinanceSheet(api: ApiClient(client: financeMock(), store: MemoryTokenStore()))),
+    ));
+    await tester.pumpAndSettle();
+
+    // The obligation itself is present, with its basis.
+    expect(find.textContaining('net'), findsOneWidget,
+        reason: 'the basis must be visible: ${_allTexts(tester)}');
+    // And the absence is flagged by a chip carrying the "not set" wording.
+    final chips = tester.widgetList<Chip>(find.byType(Chip)).toList();
+    expect(chips.length, 1, reason: 'exactly one chip: the unset commission');
+    final chipText = (chips.first.label as Text).data ?? '';
+    expect(chipText.contains('غير'), isTrue,
+        reason: 'the chip must say the commission is NOT set, in Arabic: $chipText');
+    // Never a zero rendered as a commission figure.
+    final texts = tester.widgetList<Text>(find.byType(Text)).map((t) => t.data).whereType<String>().toList();
+    expect(texts.any((t) => t.contains('0.00') && t.contains('عمولة')), isFalse,
+        reason: 'a 0.00 commission line would be a lie: ${_allTexts(tester)}');
+  });
+
+  testWidgets('a withheld settlement is marked withheld rather than shown as payable', (tester) async {
+    await tester.pumpWidget(MaterialApp(
+      locale: const Locale('ar'),
+      localizationsDelegates: const [
+        DefaultMaterialLocalizations.delegate,
+        DefaultWidgetsLocalizations.delegate,
+      ],
+      home: Scaffold(body: FinanceSheet(api: ApiClient(client: financeMock(withheld: true), store: MemoryTokenStore()))),
+    ));
+    await tester.pumpAndSettle();
+    // Two chips now: the unset commission and the withholding.
+    expect(find.byType(Chip), findsNWidgets(2), reason: _allTexts(tester));
+    expect(find.byIcon(Icons.pause_circle_outline), findsOneWidget);
   });
 }

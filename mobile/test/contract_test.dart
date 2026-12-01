@@ -72,6 +72,47 @@ void main() {
       expect(legs.map((l) => l['leg_number']).whereType<int>().toList(), containsAll(<int>[1, 2]));
     });
 
+    test('a settled order records what is owed, and says plainly when the rate is unset', () async {
+      // Phase 4's client-side acceptance, over a payload captured from a real completed
+      // order. Two things must survive the trip to the app:
+      //
+      //   1. the obligation carries its BASIS, so "why is it 1000?" has an answer;
+      //   2. an unset commission is explicit (`commission_not_configured`), not a zero.
+      //      An app that renders 0.00 as a fee has told the user a rate exists.
+      final api = _clientServing('finance_obligations');
+      final payload = await api.get('/finance/master-orders/1/obligations') as Map<String, dynamic>;
+
+      final obligations = (payload['obligations'] as List).cast<Map<String, dynamic>>();
+      expect(obligations, isNotEmpty, reason: 'a settled order must produce at least one obligation');
+      for (final o in obligations) {
+        expect(o['party_kind'], isIn(['supplier', 'carrier', 'installer', 'consultant', 'platform']));
+        expect(o['basis_kind'], isA<String>());
+        expect(o['basis_amount'], isA<num>());
+        expect(o['amount'], isA<num>());
+        expect(o['currency'], isA<String>());
+        // The commission is either a real number or EXACTLY the code explaining why it
+        // is absent. Never 0 as a stand-in for "unknown".
+        if (o['commission_amount'] == null) {
+          expect(o['commission_code'], 'commission_not_configured',
+              reason: 'a missing commission must carry its reason, not just be null');
+        } else {
+          expect(o['commission_amount'], isA<num>());
+        }
+      }
+
+      // This capture was made on a deployment with NO policy configured — the state the
+      // phase is designed around — so the code must be present, and it must appear on the
+      // trail as well as in the body.
+      expect(payload['policies'], isEmpty, reason: 'the capture must not have fabricated a rate');
+      final supplier = obligations.firstWhere((o) => o['party_kind'] == 'supplier');
+      expect(supplier['commission_code'], 'commission_not_configured');
+      expect(supplier['amount'], supplier['basis_amount'],
+          reason: 'with nothing deducted the supplier is owed its full basis');
+
+      final events = (payload['events'] as List).cast<Map<String, dynamic>>();
+      expect(events.map((e) => e['kind']), contains('obligation.calculated'));
+    });
+
     test('a negotiated RFQ carries a scoped clarification, two versions and a priced trail', () async {
       // Phase 3's contract, checked against a payload captured from the backend rather
       // than from a hand-written map: the fixture was produced by actually posting an

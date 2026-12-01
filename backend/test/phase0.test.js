@@ -237,6 +237,26 @@ test('permissions: finance.settle is not granted to staff', () => {
   assert.equal(has, undefined, 'releasing a settlement must not be a staff capability');
 });
 
+test('contract: every router mounted in app.js is in the route table', () => {
+  // The route table is what generates the mobile path list, and it is hand-maintained.
+  // Phase 4's `finance` router was mounted in app.js and missing from that list, so eight
+  // real endpoints were invisible and NOTHING failed: the generator simply did not know
+  // they existed. A mount is a promise that the route is reachable; the table must keep it.
+  const appSrc = fs.readFileSync(path.join(backendDir, 'src', 'app.js'), 'utf8');
+  const mounted = [...appSrc.matchAll(/app\.use\('[^']+',\s*require\('\.\/routes\/([a-z_]+)'\)\)/g)]
+    .map((m) => m[1]);
+  assert.ok(mounted.length >= 8, `expected the routers to be discoverable, saw ${mounted.length}`);
+  const meta = require('../src/meta');
+  const missing = mounted.filter((name) => !meta.ROUTE_MODULES.includes(name));
+  assert.deepEqual(missing, [],
+    `routers mounted in app.js but absent from meta.ROUTE_MODULES (their routes are `
+    + `invisible to /meta/routes and to the generated mobile list): ${missing.join(', ')}`);
+  // And the reverse: a module in the table that is never mounted is dead weight that
+  // would still generate paths the server does not serve.
+  const unmounted = meta.ROUTE_MODULES.filter((name) => !mounted.includes(name));
+  assert.deepEqual(unmounted, [], `listed but never mounted: ${unmounted.join(', ')}`);
+});
+
 // ── The phase-scope guard ───────────────────────────────────────────────────
 test('process: every migration from 014 onward has a scope document', () => {
   const migDir = path.join(backendDir, 'db', 'migrations');

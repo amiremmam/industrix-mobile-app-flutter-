@@ -11,8 +11,14 @@
 // noticed for several phases. A generated list plus a test that compares it to the
 // router turns "the app drifted from the API" from a discovery into a red build.
 // ─────────────────────────────────────────────────────────────────────────────
+// Every router the app mounts, by module name. This list being handwritten is the whole
+// problem: `finance` was added to src/app.js and NOT here, so its eight routes were
+// invisible to /meta/routes, to the generated mobile path list, and to every test that
+// reads them. Nothing failed — a route the table does not know about simply does not
+// exist as far as generation is concerned. test/phase0.test.js now asserts that this
+// list and the mounts in app.js agree.
 const ROUTE_MODULES = [
-  'catalog', 'trading', 'admin', 'ratings', 'interests', 'auth', 'meta', 'services', 'hubs',
+  'catalog', 'trading', 'admin', 'ratings', 'interests', 'auth', 'meta', 'services', 'hubs', 'finance',
 ];
 
 /** Every path a router module registers, with its methods. */

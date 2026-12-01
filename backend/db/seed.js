@@ -73,6 +73,11 @@ async function main() {
     ['services.provide', 'تقديم خدمات التركيب والاستشارة', 'Provide installation and consulting services'],
     ['hub.operate', 'تشغيل مركز التجميع', 'Operate a consolidation hub'],
     ['finance.view', 'عرض الالتزامات المالية', 'View financial obligations'],
+    // Phase 4. Setting a commission rate and releasing a settlement are OPERATOR
+    // actions: they decide what other companies are paid, so no trading role may have
+    // them. Deliberately absent from every role below except super_admin, which the
+    // seed grants every permission by construction.
+    ['finance.manage', 'إدارة العمولات والتسويات', 'Manage commissions and settlements'],
     ['finance.settle', 'تحرير التسويات', 'Release settlements'],
     ['finance.refund', 'اعتماد الاسترداد', 'Approve refunds'],
   ];

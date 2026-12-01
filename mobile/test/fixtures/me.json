@@ -25,7 +25,8 @@
       "reports.view",
       "audit.view",
       "settings.manage",
-      "products.review"
+      "products.review",
+      "finance.manage"
     ],
     "companies": [],
     "account_state": "profile_incomplete",

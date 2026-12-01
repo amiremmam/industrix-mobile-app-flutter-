@@ -147,6 +147,27 @@ class TradingRepository {
   Future<Paged> notifications() async => Paged.from(await _api.getEnvelope('/notifications?limit=50'));
 
   Future<void> markNotificationsRead() async => _api.patch('/notifications/read-all', {});
+
+  // ── Phase 4: obligations and settlements ──────────────────────────────────
+  // Read-only by design. Setting a commission rate or releasing a settlement is an
+  // operator action (`finance.manage`), and it does not belong on a phone used by a
+  // supplier or a buyer: a rate decided by accident on a handset is a rate that settles
+  // wrong. The screens here only ever show what the server recorded.
+
+  /// What is owed on one master order, with each obligation's basis.
+  Future<Map<String, dynamic>> obligations(int masterOrderId) async =>
+      (await _api.get('/finance/master-orders/$masterOrderId/obligations')) as Map<String, dynamic>;
+
+  /// The append-only money trail for one master order.
+  Future<List<Map<String, dynamic>>> financeEvents(int masterOrderId) async {
+    final data = await _api.get('/finance/master-orders/$masterOrderId/events') as List;
+    return data.cast<Map<String, dynamic>>();
+  }
+
+  /// The caller's own position: what they are owed and what they owe the platform.
+  /// Two numbers, never one net figure — a single "balance" hides which side it is on.
+  Future<Map<String, dynamic>> myFinance() async =>
+      (await _api.get('/finance/me')) as Map<String, dynamic>;
 }
 
 /// Phase 1 — installation and consultation work.

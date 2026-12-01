@@ -231,6 +231,81 @@ const outDir = path.join(__dirname, '..', '..', 'mobile', 'test', 'fixtures');
     };
   }
 
+  /**
+   * Phase 4: obligations for an order that actually completed.
+   *
+   * Captured as the OPERATOR sees it (admin), because the finance screens are
+   * operator screens: `finance.manage` belongs to the platform, not to a trading role.
+   * The fixture therefore includes the honest headline — `commission:
+   * "commission_not_configured"` on a policy-free deployment — rather than a computed
+   * rate this capture would have had to invent by writing a policy first.
+   */
+  async function captureFinance() {
+    const adminT = (await call('POST', '/auth/login', { identifier: 'admin@industrix.local', password: 'Admin123!' })).body.data.accessToken;
+    const buyerT = (await call('POST', '/auth/login', { identifier: 'factory@demo.local', password: 'Factory123!' })).body.data.accessToken;
+    const supplierT = (await call('POST', '/auth/login', { identifier: 'supplier@demo.local', password: 'Supplier123!' })).body.data.accessToken;
+    const must = (r, step, want = 201) => {
+      if (r.status !== want) {
+        throw new Error(`fixture capture: ${step} failed ${r.status}: ${JSON.stringify(r.body)}`);
+      }
+      return r.body.data;
+    };
+    await call('PATCH', '/admin/feature-flags/finance.settlement', { enabled: true }, adminT);
+
+    // A master order through the real cart, then its real lifecycle.
+    const companyOf = async (token, who) => {
+      const me = (await call('GET', '/me', null, token)).body;
+      const list = me && me.data && me.data.companies;
+      if (!Array.isArray(list) || list.length === 0) {
+        throw new Error(`fixture capture: ${who} has no company: ${JSON.stringify(me)}`);
+      }
+      return list[0].id;
+    };
+    const supplierCompany = await companyOf(supplierT, 'supplier');
+    const buyerCompany = await companyOf(buyerT, 'factory');
+    const rfq = must(await call('POST', '/rfqs', {
+      buyer_company_id: buyerCompany, type: 'product', title: 'طلب مالي',
+      items: [{ description: 'محبس مالي', qty: 10 }], recipient_company_ids: [supplierCompany],
+    }, buyerT), 'create RFQ');
+    const items = (await call('GET', `/rfqs/${rfq.id}`, null, buyerT)).body.data.items;
+    if (!Array.isArray(items) || items.length === 0) {
+      throw new Error(`fixture capture: the RFQ came back with no items: ${JSON.stringify(rfq)}`);
+    }
+    const draft = must(await call('POST', `/rfqs/${rfq.id}/quotes`, {
+      supplier_company_id: supplierCompany,
+      lines: [{ rfq_item_id: items[0].id, description: 'محبس مالي', qty: 10, unit_price: 100, currency: 'EGP' }],
+    }, supplierT), 'submit quote');
+    must(await call('POST', '/cart', { quote_id: draft.id, quantity: 1 }, buyerT), 'add to cart');
+    const master = must(await call('POST', '/cart/checkout', {}, buyerT), 'checkout');
+    const child = (master.child_orders || [])[0];
+    if (!child) throw new Error(`fixture capture: checkout produced no child order: ${JSON.stringify(master)}`);
+    for (const status of ['preparing', 'shipped']) {
+      must(await call('PATCH', `/orders/${child.id}/status`, { status }, supplierT), `child ${status}`, 200);
+    }
+    must(await call('PATCH', `/orders/${child.id}/status`, { status: 'delivered' }, buyerT), 'delivered', 200);
+    must(await call('PATCH', `/orders/${child.id}/status`, { status: 'completed' }, buyerT), 'completed', 200);
+    must(await call('PATCH', `/master-orders/${master.id}/status`, { status: 'in_progress' }, buyerT), 'in_progress', 200);
+    must(await call('PATCH', `/master-orders/${master.id}/status`, { status: 'fulfilled' }, buyerT), 'fulfilled', 200);
+
+    // 202: the obligations are real, and the commission is explicitly unresolved.
+    const calculated = await call('POST', `/finance/master-orders/${master.id}/obligations`, {}, adminT);
+    if (calculated.status !== 202) {
+      throw new Error(`fixture capture: obligations should report an unconfigured commission, got ${calculated.status}: ${JSON.stringify(calculated.body)}`);
+    }
+    const obligations = (await call('GET', `/finance/master-orders/${master.id}/obligations`, null, adminT)).body.data;
+    if (!obligations.obligations || obligations.obligations.length === 0) {
+      throw new Error(`fixture capture: no obligations were produced: ${JSON.stringify(obligations)}`);
+    }
+    return {
+      data: {
+        master_order_id: master.id,
+        ...obligations,
+        events: (await call('GET', `/finance/master-orders/${master.id}/events`, null, adminT)).body.data,
+        policies: (await call('GET', '/finance/commission-policies', null, adminT)).body.data,
+      },
+    };
+  }
+
   // The endpoints the mobile client actually uses. Adding one here is how a new
   // screen gets its contract pinned.
   const captures = {
@@ -254,6 +329,8 @@ const outDir = path.join(__dirname, '..', '..', 'mobile', 'test', 'fixtures');
     shipment_legs: await captureShipmentLegs(),
     // Phase 3: a real negotiated RFQ — clarification, answer, revision, trail.
     rfq_negotiation: await captureNegotiatedRfq(),
+    // Phase 4: a real settled order, captured with the commission honestly unresolved.
+    finance_obligations: await captureFinance(),
   };
 
   // NORMALISATION — necessary, and the reason is worth recording. Two runs of this

@@ -88,5 +88,16 @@
       "rfq",
       "versions"
     ]
+  },
+  {
+    "name": "finance_obligations",
+    "shape": "object",
+    "keys": [
+      "events",
+      "master_order_id",
+      "obligations",
+      "policies",
+      "settlements"
+    ]
   }
 ]

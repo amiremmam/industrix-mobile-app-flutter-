@@ -1,6 +1,6 @@
 # INDUSTRIX — single status document
 
-**Last updated:** 2026-11-27 (Phase 3 — RFQ depth)
+**Last updated:** 2026-11-27 (Phase 4 — financial architecture)
 **Branch of record:** `arena/0ea29feb-industrix-mobile-app-flutter`
 **Commit of record:** `24697dd` on the branch
 **CI evidence of record:** run **`46550043506`** at `24697dd` — **all four jobs
@@ -424,6 +424,72 @@ vulnerabilities".
   found during the first real deploy.
 - Branch protection / required reviewers on the `production` environment cannot be
   verified from this sandbox; the owner must confirm them in the GitHub UI.
+
+## Phase 4 — financial architecture, deliberately not activated
+
+**Scope:** `docs/phases/04-scope.md` · **Migrations:** `018_financial_architecture.sql`,
+`019_financial_obligations.sql` · **Engine:** `backend/src/finance.js` · **Gate:** the
+existing flag `finance.settlement` (default OFF) · **New permission:**
+`finance.manage`, granted to no company role.
+
+### The governing rule, and why it is negative
+
+`commission_policies` ships **empty**. A calculation with no matching policy raises
+`commission_not_configured` — the same shape as `payment_not_configured` — and records
+the absence on the obligation. It does not treat the rate as 0%.
+
+A 0% that nobody set is indistinguishable from a computed answer, which is exactly the
+class of defect this whole engagement has been finding: a number that looks like
+knowledge. The supplier's obligation is still recorded at its **full net**, because
+nothing was deducted and recording 0 there would be a false statement about money.
+
+### What "released" means, stated once
+
+`pending → calculated → released → completed`, plus `withheld` from `calculated`,
+reversible only back to `calculated` and only with a reason. **`released` means
+recorded as owed.** The word "paid" does not appear in `src/finance.js`, and a test
+scans the entire test tree to make sure no test claims otherwise.
+
+### Criterion 5 checks the checks
+
+The assertion "no test asserts a successful card charge" is a scan, and a scan that has
+never failed is indistinguishable from a scan that cannot. So there is a companion test
+that feeds it four real violations and four true negatives. It caught a violation
+immediately — **in this phase's own criterion-3 test**, which had made a payment
+`successful` with a direct `UPDATE` to exercise the refund arithmetic. The arithmetic
+was extracted into a pure function instead, and the fabricated payment deleted.
+
+### Defects the work surfaced
+
+| # | Defect | Consequence if unshipped |
+|---|---|---|
+| 1 | `order_items` has no product link; the category chain runs through the quote, and **cart checkout sets no `quote_id`** | a category-scoped rate would silently never apply to any order a customer actually places |
+| 2 | `payment_settlements` has no `master_order_id`; settlement events read it | every withholding/release decision was written with a NULL order and vanished from the trail |
+| 3 | the `finance` router was mounted but **absent from `meta.ROUTE_MODULES`** | eight endpoints invisible to `/meta/routes` and to the generated mobile list; nothing failed |
+| 4 | two `before()` hooks in one test file | every test ran against an `undefined` base URL |
+
+Defect 3 is the instructive one. The route table is hand-maintained, so a new router is
+invisible by default and *no test noticed* — a route the table does not know about does
+not exist as far as generation is concerned. A test now requires `src/app.js` and
+`ROUTE_MODULES` to agree in both directions.
+
+### Evidence
+
+- `backend/test/finance.test.js` — 13 tests: criteria 1–7, the flag-off refusal, the
+  permission separation (staff has `finance.view`, not `finance.manage`), and the
+  self-proving scan.
+- **Seven mutations, seven caught** — after a first round left two survivors (the
+  category-scope walk, and a currency mismatch check) which the suite could not see.
+- SQLite **310/310**, real PostgreSQL 16.16 **192/192**, zero skips,
+  `npm audit` **0 vulnerabilities**.
+- Mobile: `finance_obligations.json` captured from a **real completed order**, read by a
+  contract test; a widget test asserts an unset commission renders as "not set" and
+  **never as 0.00**; 154 translation keys per locale, symmetric; 126 generated paths.
+
+### Not built, deliberately
+
+- No gateway client, no charge, no live money. `payment_disputes` gained a column and is
+  still written by nothing — stated, not implied.
 
 ## Phase 3 — RFQ depth (clarifications, versions, negotiation history)
 
