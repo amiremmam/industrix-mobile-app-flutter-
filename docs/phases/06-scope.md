@@ -14,9 +14,8 @@ The public ratings list and average exclude hidden ratings without deleting them
 Signals are observations, not fraud determinations or automatic enforcement.
 
 This document was added **after** implementation started, not before it. The phase
-is incomplete: the remaining screens, comprehensive route liveness, content beyond
-ratings, multi-process concurrency tests and full PostgreSQL validation still need
-work. Decision, report filing, and triage writes now use transactions and target-row
+is incomplete: broader report-driven content moderation, multi-process concurrency
+tests, and full cross-engine validation still need work. Decision, report filing, and triage writes now use transactions and target-row
 write locks; SQLite failure injection verifies decision/notification rollback. The
 repository liveness test checks every literal `_api` call against the registered
 HTTP method and generated path, and uncovered a broken taxonomy route. Do not treat this document or the current changes as phase acceptance.
@@ -55,16 +54,17 @@ outsiders receive 404. The tests failed before the fix and now pass.
 company (or super-admin), in addition to `offers.manage`; the same scope protects
 `GET /companies/:id/offers`. A supplier offer screen uses that endpoint and provides a searchable product picker
 for creating a simple EGP offer.
-The cross-company creation test failed before the fix and now passes. Broader content moderation, multi-process concurrency,
-full PostgreSQL validation, Flutter analysis/widget tests, and CI remain outstanding.
+The cross-company creation test failed before the fix and now passes. Broader
+content moderation and multi-process concurrency remain outstanding.
 
 ## Current verification
 
-SQLite suite: 336 passed. Real PostgreSQL 16 suite: 221 passed, one SQLite-only
-failure-injection test skipped. Enabling genuine PG execution for hub and ratings
+SQLite suite: 337 passed on commit `0b59fe8`. The real PostgreSQL 16 job passed;
+the local test:pg run reported 221 passed and one SQLite-only failure-injection
+test skipped, though some older test files intentionally force SQLite. Enabling genuine PG execution for hub and ratings
 tests exposed a text/timestamp `COALESCE` mismatch and SQLite-only scalar `MAX`;
-both were corrected and covered by the real-PG hub lifecycle tests. Flutter SDK
-is unavailable locally, so mobile analyze/widget tests and CI have not run here.
+both were corrected and covered by the real-PG hub lifecycle tests. Flutter SDK is unavailable locally. CI run 46639241279 on `0b59fe8`
+passed all four jobs, including Flutter analysis, widget tests and debug APK.
 
 
 ## Increment: evidence uploads and reporting
@@ -72,6 +72,14 @@ is unavailable locally, so mobile analyze/widget tests and CI have not run here.
 Mobile has a multipart upload with token-refresh replay, followed by attachment to
 a dispute; it does not bypass the server's file ownership checks. The rating sheet
 can submit a report through the registered `/reports` endpoint. A multipart replay
-unit test and reporting widget test were added, but cannot be run locally without
-Flutter. Product review/archive remains an existing separate moderation workflow;
+unit test and reporting widget test passed in the Flutter CI job. Product review/archive remains an existing separate moderation workflow;
 new report-driven hide/restore currently applies to order ratings only.
+
+
+## Liveness guard follow-up
+
+The backend guard now scans direct `widget.api` calls and push/auth services in
+addition to repository calls. It explicitly traces the dynamic auth and onboarding
+forwarders to their literal call sites and rejects newly introduced dynamic API
+calls until they are accounted for. This is static registration coverage, not a
+claim that every authenticated workflow has been exercised end to end.
