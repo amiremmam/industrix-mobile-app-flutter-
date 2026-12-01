@@ -171,7 +171,7 @@ void main() {
     await tester.enterText(find.widgetWithText(TextField, 'Evidence note'), 'Delivery arrived damaged');
     await tester.ensureVisible(find.text('Add evidence'));
     await tester.tap(find.text('Add evidence'));
-    await waitUntil(tester, () => find.text('Delivery arrived damaged').evaluate().isNotEmpty, 'dispute evidence');
+    await waitUntil(tester, () => find.widgetWithText(ListTile, 'Delivery arrived damaged').evaluate().isNotEmpty, 'dispute evidence');
     await tester.runAsync(() async {
       final disputes = await user.get('/orders/$disputeOrder/disputes') as List;
       final disputeId = (disputes.single['id'] as num).toInt();
