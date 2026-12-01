@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
 import 'package:industrix/core/api/api_client.dart';
 import 'package:industrix/core/storage/token_store.dart';
 import 'package:industrix/features/moderation/moderation_queue_sheet.dart';
@@ -24,8 +25,11 @@ void main() {
     HttpOverrides.global = null; // flutter_test normally blocks external HTTP.
     final userStore = MemoryTokenStore({ApiClient.baseUrlKey: base});
     final adminStore = MemoryTokenStore({ApiClient.baseUrlKey: base});
-    final user = ApiClient(store: userStore);
-    final admin = ApiClient(store: adminStore);
+    final userHttp = http.Client();
+    final adminHttp = http.Client();
+    addTearDown(() { userHttp.close(); adminHttp.close(); });
+    final user = ApiClient(client: userHttp, store: userStore);
+    final admin = ApiClient(client: adminHttp, store: adminStore);
     late int productId;
     await tester.runAsync(() async {
       final loginUser = await user.post('/auth/login', {'identifier': 'factory@demo.local', 'password': 'Factory123!'}) as Map<String, dynamic>;
@@ -75,5 +79,8 @@ void main() {
         fail('archived product must not be public');
       } on ApiException catch (e) { expect(e.statusCode, 404); }
     });
+    userHttp.close();
+    adminHttp.close();
+    await tester.pump();
   });
 }
