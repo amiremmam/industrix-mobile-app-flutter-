@@ -7,6 +7,7 @@ import '../orders/admin_hub_stock_sheet.dart';
 import '../ratings/company_ratings_sheet.dart';
 import '../interests/interests_sheet.dart';
 import '../offers/supplier_offers_sheet.dart';
+import '../moderation/moderation_queue_sheet.dart';
 
 class ProfileScreen extends StatefulWidget {
   const ProfileScreen({
@@ -137,6 +138,21 @@ class _ProfileScreenState extends State<ProfileScreen> {
           )),
           ]);
         })),
+        if (((_me?['permissions'] as List?) ?? const []).contains('content.moderate') ||
+            ((_me?['roles'] as List?) ?? const []).contains('super_admin'))
+          Card(child: ListTile(
+            leading: const Icon(Icons.gavel_outlined),
+            title: Text(AppStrings.get('moderationQueue', locale)),
+            trailing: const Icon(Icons.chevron_right),
+            onTap: () => showModalBottomSheet<void>(
+              context: context, isScrollControlled: true,
+              builder: (_) => ModerationQueueSheet(
+                api: widget.api,
+                canReviewProducts: ((_me?['permissions'] as List?) ?? const []).contains('products.review') ||
+                    ((_me?['roles'] as List?) ?? const []).contains('super_admin'),
+              ),
+            ),
+          )),
         if (((_me?['permissions'] as List?) ?? const []).contains('reports.view') ||
             ((_me?['roles'] as List?) ?? const []).contains('super_admin'))
           Card(child: ListTile(

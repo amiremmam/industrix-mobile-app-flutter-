@@ -137,3 +137,16 @@ for moderation, disputes and product review; full SQLite before the final visibi
 follow-up reported 340 passed and one PostgreSQL-only skip. Focused real PostgreSQL
 reported 32 passed and one SQLite-only skip. These are not a claim that the entire
 Phase 6 UI or moderation workflow has been end-to-end tested.
+
+## Mobile moderation queue increment
+
+The profile offers the moderation queue to `content.moderate` users or super-admins;
+the server remains the authority for every call. The queue filters all four report
+states, paginates, shows report and target context and rating decision history, and
+allows rating hide/restore, report review/resolve/dismiss, and product archive for
+users also holding `products.review`. Each decision requires a reason and product
+archive has an explicit irreversible warning. Rating decisions and report status
+are separate operations; product archive resolves the report transactionally.
+The screen reports failures and allows retries; the default-off flag and permission
+checks still apply on the server. Widget tests and Flutter CI for this increment
+must be verified before treating the UI as complete.

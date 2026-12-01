@@ -59,6 +59,26 @@ class ModerationRepository {
 
   Future<Map<String, dynamic>> reportContent(String kind, int id, String reason) async =>
       (await _api.post('/reports', {'target_kind': kind, 'target_id': id, 'reason': reason})) as Map<String, dynamic>;
+
+  Future<Paged> reports(String status, {int page = 1}) async =>
+      Paged.from(await _api.getEnvelope('/admin/reports?status=$status&page=$page&limit=20'));
+
+  Future<Map<String, dynamic>> report(int id) async =>
+      (await _api.get('/reports/$id')) as Map<String, dynamic>;
+
+  Future<void> setReportStatus(int id, String status, String resolution) async {
+    await _api.patch('/admin/reports/$id', {'status': status, 'resolution': resolution});
+  }
+
+  Future<void> decideRating(int id, String action, String reason) async {
+    await _api.post('/admin/moderation/decisions', {
+      'target_kind': 'rating', 'target_id': id, 'action': action, 'reason': reason,
+    });
+  }
+
+  Future<void> archiveReportedProduct(int reportId, String resolution) async {
+    await _api.post('/admin/reports/$reportId/archive-product', {'resolution': resolution});
+  }
 }
 
 class SupplierOffersRepository {
