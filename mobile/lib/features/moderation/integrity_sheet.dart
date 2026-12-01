@@ -31,7 +31,7 @@ class _IntegritySheetState extends State<IntegritySheet> {
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(AppStrings.get('required', Localizations.localeOf(context)))));
       return;
     }
-    setState(() => _future = _repo.companyIntegrity(id));
+    setState(() { _future = _repo.companyIntegrity(id); });
   }
 
   @override
