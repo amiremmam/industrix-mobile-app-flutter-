@@ -24,11 +24,16 @@ void main() {
       api: ApiClient(client: client, store: MemoryTokenStore()),
     ))));
     await tester.enterText(find.byType(TextField), '42');
+    await tester.testTextInput.hide();
     await tester.tap(find.text('Show signals'));
     await tester.pumpAndSettle();
+    final error = tester.takeException();
+    if (error != null) throw StateError('Integrity lookup failed: $error');
     expect(calls, ['/api/v1/admin/integrity/companies/42']);
     expect(find.textContaining('not proof of fraud'), findsOneWidget);
+    await tester.scrollUntilVisible(find.text('One-star share: No data'), 160, scrollable: find.byType(Scrollable).first);
     expect(find.text('One-star share: No data'), findsOneWidget);
+    await tester.scrollUntilVisible(find.text('• No email-verified member'), 160, scrollable: find.byType(Scrollable).first);
     expect(find.text('• No email-verified member'), findsOneWidget);
   });
 }
