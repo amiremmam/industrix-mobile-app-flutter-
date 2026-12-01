@@ -9,13 +9,13 @@ import 'package:industrix/features/moderation/report_dialog.dart';
 
 const base = String.fromEnvironment('LIVE_API_BASE');
 
-Future<void> waitUntil(WidgetTester tester, bool Function() condition) async {
+Future<void> waitUntil(WidgetTester tester, bool Function() condition, String stage) async {
   for (var i = 0; i < 100; i++) {
-    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 50));
     if (condition()) return;
     await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 100)));
   }
-  fail('Timed out waiting for live UI state');
+  fail('Timed out waiting for live UI state: $stage');
 }
 
 void main() {
@@ -48,7 +48,7 @@ void main() {
     await tester.pumpAndSettle();
     await tester.enterText(find.byType(TextField), 'Misleading live listing');
     await tester.tap(find.widgetWithText(ElevatedButton, 'Report product'));
-    await waitUntil(tester, () => find.byType(AlertDialog).evaluate().isEmpty);
+    await waitUntil(tester, () => find.byType(AlertDialog).evaluate().isEmpty, 'submit report');
 
     late int reportId;
     await tester.runAsync(() async {
@@ -57,15 +57,15 @@ void main() {
       reportId = (report['id'] as num).toInt();
     });
     await tester.pumpWidget(MaterialApp(home: Scaffold(body: ModerationQueueSheet(api: admin, canReviewProducts: true))));
-    await waitUntil(tester, () => find.byKey(ValueKey('report-$reportId')).evaluate().isNotEmpty);
+    await waitUntil(tester, () => find.byKey(ValueKey('report-$reportId')).evaluate().isNotEmpty, 'queue');
     await tester.tap(find.byKey(ValueKey('report-$reportId')));
-    await waitUntil(tester, () => find.text('Live test product').evaluate().isNotEmpty);
+    await waitUntil(tester, () => find.text('Live test product').evaluate().isNotEmpty, 'report detail');
     await tester.scrollUntilVisible(find.text('Archive product and resolve report'), 160, scrollable: find.byType(Scrollable).last);
     await tester.tap(find.text('Archive product and resolve report'));
     await tester.pumpAndSettle();
     await tester.enterText(find.byType(TextField).last, 'Listing verified misleading');
     await tester.tap(find.text('Confirm decision'));
-    await waitUntil(tester, () => find.text('Report status: Resolved').evaluate().isNotEmpty);
+    await waitUntil(tester, () => find.text('Report status: Resolved').evaluate().isNotEmpty, 'archive');
     await tester.runAsync(() async {
       final detail = await admin.get('/reports/$reportId') as Map<String, dynamic>;
       expect((detail['report'] as Map)['status'], 'resolved');

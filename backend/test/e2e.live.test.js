@@ -32,21 +32,26 @@ before(async () => {
   // Readiness is proven by the API answering, not by a log line: log output is
   // filtered by LOG_LEVEL and must never be a test dependency.
   let output = '';
+  let exitInfo = null;
+  let lastProbeError = 'no response';
   child.stdout.on('data', (d) => { output += d.toString(); });
   child.stderr.on('data', (d) => { output += d.toString(); });
-  child.on('exit', (code) => { output += `\n[server exited ${code}]`; });
+  child.on('error', (error) => { exitInfo = `spawn error: ${error.message}`; });
+  child.on('exit', (code, signal) => { exitInfo = `server exited code=${code} signal=${signal}`; });
 
   const deadline = Date.now() + 25000;
   for (;;) {
+    if (exitInfo) throw new Error(`${exitInfo}\n${output}`);
     if (/Refusing to start/.test(output)) throw new Error(output);
     if (/EADDRINUSE/.test(output)) throw new Error(`port ${env.PORT} is already in use:\n${output}`);
     try {
-      const res = await fetch(`http://127.0.0.1:${env.PORT}/api/v1/health`);
+      const res = await fetch(`http://127.0.0.1:${env.PORT}/api/v1/health`, { signal: AbortSignal.timeout(2000) });
       if (res.ok) break;
-    } catch {
-      // Not listening yet.
+      lastProbeError = `HTTP ${res.status}`;
+    } catch (err) {
+      lastProbeError = `${err.name}: ${err.message}${err.cause ? ` (${err.cause.message})` : ''}`;
     }
-    if (Date.now() > deadline) throw new Error(`server did not start within 25s:\n${output}`);
+    if (Date.now() > deadline) throw new Error(`server did not start within 25s (pid ${child.pid}; last probe ${lastProbeError}):\n${output}`);
     await new Promise((r) => setTimeout(r, 250));
   }
 });
