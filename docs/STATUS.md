@@ -2,11 +2,12 @@
 
 **Last updated:** 2026-11-27 (Phase 3 — RFQ depth)
 **Branch of record:** `arena/0ea29feb-industrix-mobile-app-flutter`
-**Commit of record:** `fa18f3d` on the branch, `662d440` on `main`
-**CI evidence of record:** run **`46521656807`** at `fa18f3d` — **all four jobs
+**Commit of record:** `aa0ac0b` on the branch
+**CI evidence of record:** run **`46549212312`** at `aa0ac0b` — **all four jobs
 green** (Backend SQLite + PostgreSQL parity · Backend on a real PostgreSQL 16
 service · Docker build/boot/fail-closed · Flutter analyze + tests + APK).
-**Local test evidence:** `npm test` **290/290**, `npm run test:pg` **172/172**,
+**Local test evidence:** `npm test` **297/297**, `npm run test:pg` **179/179**
+(real PostgreSQL 16.16),
 `npm audit --audit-level=high` **0 vulnerabilities**, zero skips.
 
 Every marketplace commit has its own green run:
@@ -37,6 +38,8 @@ Every marketplace commit has its own green run:
 | `283a6d6` | `46519245223` | backend 4/4 green; Flutter red at the **APK** step (Gradle download) |
 | `eb04a19` | `46520234155` | 4/4 — analyze, 45 tests and the APK all green |
 | `fa18f3d` | `46521656807` | 4/4 — the docs commit, verified rather than assumed |
+| `bcb806c` | `46548299827` | backend 3/3 green; Flutter red — the widget test tapped below the fold |
+| `aa0ac0b` | `46549212312` | 4/4 — the fix, plus CI now emits the full exception block |
 
 > **Correction of an earlier entry in this file.** It said CI had not run on the
 > marketplace work. That was wrong: the workflows fire on every push and the runs
@@ -459,6 +462,22 @@ Defect 4 is the one worth remembering. A capture helper that returns an empty en
 on error does what every empty fixture does: passes, pins nothing, and hides the
 rejection. Every step in `gen-mobile-fixtures.js` now throws on a non-201 and the
 capture refuses to finish with fewer than two versions.
+
+### Two defects in the test apparatus, found the hard way
+
+1. **The widget test tapped a button below the fold.** The RFQ detail sheet is 0.75
+   height and its content is taller than the 800×600 test window, so `tap` on the
+   history button warned and then hit whatever *was* at that offset. The sheet never
+   opened and the failure read `Found 0 widgets of type "CircleAvatar"` — a message
+   that points at the versions list when the real problem is the tap. Fixed with
+   `ensureVisible` first.
+2. **CI could not describe its own failure.** The Flutter step emitted only the
+   first/last five lines matching `Expected:|Actual:`, so the real failure arrived as
+   an `Expected: exactly one matching candidate` with **no finder and no widget tree**.
+   Artifact downloads from the blob host were unreachable from this environment, so
+   there was nothing to fall back on. The step now emits the full first exception block
+   (45 lines) as annotations. Worth stating plainly: the log was diagnosable only after
+   fixing the log.
 
 ### Evidence
 
