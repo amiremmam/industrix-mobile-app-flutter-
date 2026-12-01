@@ -1,9 +1,9 @@
 # INDUSTRIX — single status document
 
 > **Current Phase 6 status (supersedes older snapshots below):** in progress on
-> `arena/0ea29feb-industrix-mobile-app-flutter`. CI run `46681863971` at
-> `54b9cde` passed all four jobs, including the real Flutter-widget-to-disposable-
-> backend product reporting/archive journey. See `docs/phases/06-scope.md` for current
+> `arena/0ea29feb-industrix-mobile-app-flutter`. CI run `46687127201` at
+> `e5d3feb` passed all four jobs, including the real Flutter-widget-to-disposable-
+> backend product, rating and dispute journeys. See `docs/phases/06-scope.md` for current
 > evidence, limitations, and remaining acceptance work. Older counts and claims
 > below are historical, not the present branch state.
 

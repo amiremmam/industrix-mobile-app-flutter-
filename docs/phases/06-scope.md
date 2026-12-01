@@ -187,8 +187,9 @@ Owners can search and select product categories, choose a primary category, edit
 service governorates, and edit or clear minimum and maximum quantities, monthly
 capacity, and whole-day lead time. Unchanged collections and numeric fields are
 omitted from PATCH. Members see read-only controls; server membership and owner
-checks remain authoritative. Selection saves replace the corresponding collection,
-so simultaneous editors can overwrite each other: there is no version check yet.
+checks remain authoritative. Selection saves replace the corresponding collection. The later snapshot guard
+protects updated mobile clients from stale writes, subject to the legacy-client
+limitation described below.
 The widget tests cover editing, read-only presentation and range validation; API
 matching and route liveness focused tests passed 21/21 locally.
 
@@ -209,3 +210,32 @@ failure has not been reproduced or explained; these diagnostics are not a fix.
 Pending acceptance work remains: broader end-to-end journeys (including rating
 hide/restore and disputes) and final per-screen/requirement review. Phase 6 remains
 in progress; no claim of full device or production readiness is made.
+
+
+## Concurrent interest edits and expanded live journeys
+
+Interest reads return a SHA-256 snapshot of the editable profile, categories,
+service areas, exclusions and notification settings. Updated mobile clients send
+it on save; the server serializes writers on the company row and rejects stale
+versions with `INTERESTS_STALE` (409). The screen retains the draft and requires
+an explicit reload that discards it. Provider-coverage writes share that lock,
+because they use the same service-area table. A real PostgreSQL test releases two
+independent Node processes with one snapshot and verifies exactly one succeeds.
+The snapshot is optional for older API clients for backwards compatibility: a
+legacy client that omits it can still replace a newer selection, so this is not a
+universal lost-update guarantee. SQLite multi-process race behavior was not proven.
+
+CI run 46687127201 at `e5d3feb` passed all four jobs including Flutter analysis,
+widget tests, debug APK, SQLite, real PostgreSQL and Docker. The disposable real
+backend Flutter test now also reports a rating, hides and restores it, verifies
+that the hidden row remains accessible to the moderator and absent publicly,
+opens a dispute, adds a note, checks counterparty denial and resolves it as admin.
+The order fixtures are inserted directly; login and admin dispute resolution use
+the API, and widgets are opened directly, not via full application navigation or
+a physical device. Initial live-test attempts exposed test synchronization and
+nested-sheet issues, corrected before the cited green run.
+
+Local SQLite: 341 passed and two PostgreSQL-only skipped. The `test:pg` command
+reported 227 passed and one SQLite-only skipped; some legacy files still force
+SQLite. The earlier flaky CI startup remains undiagnosed. Final requirements and
+screen-coverage review is still needed; this does not by itself accept Phase 6.
