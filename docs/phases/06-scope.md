@@ -35,7 +35,7 @@ this is not evidence of a completed phase.
 The interests sheet reads a member's profile and lets owners change availability
 and request acceptance without replacing categories or service areas. Nullable
 quantity/lead fields can now be cleared, and partial quantity updates validate the
-combined range. The screen does not yet edit categories, geography, or capacity.
+combined range. The later interest-editing increment adds category, geography and capacity controls.
 
 The order disputes sheet lists only disputes opened by the caller's companies,
 opens a dispute and shows its details. `GET /orders/:id/disputes` preserves the
@@ -178,6 +178,34 @@ test:pg: 226 passed, one SQLite-only skipped; some legacy test files force SQLit
 CI run 46674159800 failed its initial Flutter widget test; a subsequent run
 46676550430 on `c9a3a64` passed all four jobs including Flutter analysis, widget
 tests and dev APK. The previous SQLite startup flake remains undiagnosed; the
-later green runs do not establish its cause. The new tests mock HTTP from Flutter;
-a real Flutter-to-server moderation workflow remains unverified. Interest category,
-geography and capacity editing also remain unimplemented. Phase 6 is not accepted.
+later green runs do not establish its cause. The initial widget tests mock HTTP; the later live Flutter workflow and interest-editing increments are described below. Phase 6 is not accepted.
+
+
+## Supplier interests and real Flutter-to-server workflow
+
+Owners can search and select product categories, choose a primary category, edit
+service governorates, and edit or clear minimum and maximum quantities, monthly
+capacity, and whole-day lead time. Unchanged collections and numeric fields are
+omitted from PATCH. Members see read-only controls; server membership and owner
+checks remain authoritative. Selection saves replace the corresponding collection,
+so simultaneous editors can overwrite each other: there is no version check yet.
+The widget tests cover editing, read-only presentation and range validation; API
+matching and route liveness focused tests passed 21/21 locally.
+
+CI run 46681863971 on `54b9cde` passed all four jobs, including a Flutter widget
+test against a real disposable Node/SQLite server: a real logged-in user files a
+product report through the report dialog, a real admin views it in the queue and
+archives it through the UI, and the test checks access denial, report resolution
+and public product removal. The test sets up authentication directly through the
+API and opens the widgets directly; it is not a device, production, full-catalog
+navigation, or real rating hide/restore test. The initial versions of this live
+test failed on widget timing and pending HTTP-client timers before fixes; the cited
+run is green. SQLite CI reported 340 passed, one PG-only skip.
+
+The live backend startup test now records the last failed health probe, child PID
+and early process-exit details, with bounded requests. The intermittent CI startup
+failure has not been reproduced or explained; these diagnostics are not a fix.
+
+Pending acceptance work remains: broader end-to-end journeys (including rating
+hide/restore and disputes) and final per-screen/requirement review. Phase 6 remains
+in progress; no claim of full device or production readiness is made.
