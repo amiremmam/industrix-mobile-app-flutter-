@@ -8,14 +8,15 @@ refusal of ratings on cancelled orders.
 ## Current implementation (not yet accepted)
 
 Migration `021_moderation.sql` adds an append-only moderation decision history and
-report triage fields. The existing reports table is used. Currently only ratings can
+report triage fields. The existing reports table is used. Ratings and active products can
 be reported; a target must exist. A default-off flag gates hide/restore decisions.
 The public ratings list and average exclude hidden ratings without deleting them.
 Signals are observations, not fraud determinations or automatic enforcement.
 
 This document was added **after** implementation started, not before it. The phase
-is incomplete: broader report-driven content moderation, multi-process concurrency
-tests, and full cross-engine validation still need work. Decision, report filing, and triage writes now use transactions and target-row
+is incomplete: a real mobile-to-server workflow, remaining screen scope, and
+full acceptance review still need work. PostgreSQL multi-process decision
+coverage and cross-engine verification were added in later increments. Decision, report filing, and triage writes now use transactions and target-row
 write locks; SQLite failure injection verifies decision/notification rollback. The
 repository liveness test checks every literal `_api` call against the registered
 HTTP method and generated path, and uncovered a broken taxonomy route. Do not treat this document or the current changes as phase acceptance.
@@ -42,7 +43,7 @@ existing opening-company-only visibility policy; the other order party sees an
 empty list, and an outsider sees 404. Text and private-file evidence can be added to a non-terminal dispute. The mobile
 upload flow supports PDF/JPG/PNG/WEBP up to 10 MB and retains an uploaded file ID
 in the open screen if attachment fails, so the user can retry attachment without
-a second upload. Closing that screen after failure does not retain this retry state.
+a second upload. Pending file IDs now survive closing the screen, as described in the later increment.
 
 **Dispute authority decision (user confirmed):** review and resolution are
 restricted to `super_admin`, consistent with the pre-existing dispute detail
@@ -55,7 +56,7 @@ company (or super-admin), in addition to `offers.manage`; the same scope protect
 `GET /companies/:id/offers`. A supplier offer screen uses that endpoint and provides a searchable product picker
 for creating a simple EGP offer.
 The cross-company creation test failed before the fix and now passes. Broader
-content moderation remains outstanding; the PostgreSQL concurrency increment is described below.
+content moderation and the PostgreSQL concurrency increment are described below.
 
 ## Current verification
 
@@ -97,8 +98,8 @@ Active, non-deleted products can be reported from the catalog. Draft, deleted an
 missing products return 404; repeated open reports by the same user return 409.
 Moderators can see limited product context. Product decisions remain outside the
 rating-only decision endpoint: catalog review/archive has separate authority and
-is not yet integrated with report triage. The product-report widget test requires
-Flutter CI; Flutter is not installed locally.
+was subsequently integrated with report triage, as described below. The product-report
+widget test passed in Flutter CI; Flutter is not installed locally.
 
 A PostgreSQL test starts two independent Node processes against the same rating
 and releases them together. One hide succeeds, the other conflicts; exactly one
@@ -131,7 +132,7 @@ remain visible to their owners. The subsequent mobile moderation queue exposes t
 Flutter CI run 46650882781 at `79c85d6` passed analysis, widget tests (including
 the product-report dialog), and debug APK, as well as the other three jobs. The
 current follow-up has no Flutter UI change apart from regenerating the API path
-registry; a new CI run is required for this commit. Focused SQLite tests passed
+registry; a later CI run covers this follow-up. Focused SQLite tests passed
 for moderation, disputes and product review; full SQLite before the final visibility
 follow-up reported 340 passed and one PostgreSQL-only skip. Focused real PostgreSQL
 reported 32 passed and one SQLite-only skip. These are not a claim that the entire
@@ -153,3 +154,30 @@ product archive permission/confirmation, filter selection and retry. CI run
 and dev APK, SQLite/parity, real PostgreSQL and Docker. Static mobile route
 liveness plus Phase 0 tests passed 15/15 locally. This does not establish full
 end-to-end human workflow coverage or complete Phase 6.
+
+
+## Integrity observations and evidence retry follow-up
+
+The moderation queue links to a company integrity lookup. It displays account
+and rating observations, labels missing ratios as no data, and explains that the
+signals are advisory rather than evidence of fraud; document presence is not
+authentication. The backend still requires `content.moderate`.
+
+Pending evidence IDs and filenames are saved in the existing secure store under a
+backend/account/dispute-specific key. Reopening the detail restores retry state;
+no file bytes or credentials are stored in that record. A user may discard the
+local reference, which does not delete the private upload. Failed storage retains
+the ID in memory while the sheet remains open. On the server, retrying the same
+file is idempotent under the dispute row lock, even after closure; a new file
+still cannot be attached after closure. Membership and file ownership are checked
+on every retry. An upload whose response is lost, or a process terminated before
+the upload ID is securely saved, may still leave an unattached private file.
+
+Local SQLite suite on `658a49b`: 340 passed, one PG-only skipped. Real PostgreSQL
+test:pg: 226 passed, one SQLite-only skipped; some legacy test files force SQLite.
+CI run 46674159800 failed its initial Flutter widget test; a subsequent run
+46676550430 on `c9a3a64` passed all four jobs including Flutter analysis, widget
+tests and dev APK. The previous SQLite startup flake remains undiagnosed; the
+later green runs do not establish its cause. The new tests mock HTTP from Flutter;
+a real Flutter-to-server moderation workflow remains unverified. Interest category,
+geography and capacity editing also remain unimplemented. Phase 6 is not accepted.
