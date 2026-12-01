@@ -15,6 +15,7 @@ import 'package:industrix/features/ratings/company_ratings_sheet.dart';
 import 'package:industrix/features/interests/interests_sheet.dart';
 import 'package:industrix/features/disputes/disputes_sheet.dart';
 import 'package:industrix/features/offers/supplier_offers_sheet.dart';
+import 'package:industrix/features/moderation/report_dialog.dart';
 import 'package:industrix/features/orders/shipment_legs_sheet.dart';
 import 'package:industrix/features/finance/finance_sheet.dart';
 import 'package:industrix/features/messages/threads_sheet.dart';
@@ -885,6 +886,25 @@ void _shipmentLegsSheetTests() {
     await tester.tap(find.widgetWithText(ElevatedButton, 'Report rating'));
     await tester.pumpAndSettle();
     expect(report, {'target_kind': 'rating', 'target_id': 9, 'reason': 'abusive comment'});
+  });
+
+  testWidgets('product reports send product identity rather than rating identity', (tester) async {
+    Map<String, dynamic>? report;
+    final client = MockClient((req) async {
+      expect(req.url.path, '/api/v1/reports');
+      report = jsonDecode(req.body) as Map<String, dynamic>;
+      return http.Response(jsonEncode({'data': {'id': 8}}), 201, headers: _json);
+    });
+    final api = ApiClient(client: client, store: MemoryTokenStore());
+    await tester.pumpWidget(MaterialApp(home: Scaffold(body: Builder(builder: (context) =>
+      TextButton(onPressed: () => showDialog<void>(context: context, builder: (_) =>
+        ReportDialog(api: api, targetKind: 'product', targetId: 42)), child: const Text('Open'))))));
+    await tester.tap(find.text('Open'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField), 'Misleading description');
+    await tester.tap(find.widgetWithText(ElevatedButton, 'Report product'));
+    await tester.pumpAndSettle();
+    expect(report, {'target_kind': 'product', 'target_id': 42, 'reason': 'Misleading description'});
   });
 
 }

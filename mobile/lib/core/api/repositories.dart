@@ -57,8 +57,8 @@ class ModerationRepository {
   ModerationRepository(this._api);
   final ApiClient _api;
 
-  Future<Map<String, dynamic>> reportRating(int ratingId, String reason) async =>
-      (await _api.post('/reports', {'target_kind': 'rating', 'target_id': ratingId, 'reason': reason})) as Map<String, dynamic>;
+  Future<Map<String, dynamic>> reportContent(String kind, int id, String reason) async =>
+      (await _api.post('/reports', {'target_kind': kind, 'target_id': id, 'reason': reason})) as Map<String, dynamic>;
 }
 
 class SupplierOffersRepository {

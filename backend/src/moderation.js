@@ -36,7 +36,7 @@ const REPORT_TRANSITIONS = {
   resolved: [],
   dismissed: [],
 };
-const REPORT_TARGET_KINDS = ['rating'];
+const REPORT_TARGET_KINDS = ['rating', 'product'];
 
 /** Absolute URLs, `../` walks and control characters: nothing a client should ever send. */
 function assertSafeText(value, field, { max = 1000, required = true } = {}) {
@@ -182,8 +182,16 @@ function fileReport(userId, { target_kind: kind, target_id: targetId, reason, se
   if (!['low', 'normal', 'high'].includes(sev)) throw badRequest('severity must be low, normal or high');
 
   return transaction(() => {
-  // Serialize filings for this target before testing for an open duplicate.
-  if (!run('UPDATE order_ratings SET id = id WHERE id = ?', [id]).changes) throw notFound('Rating');
+  // Serialize filings on the target before checking for an open duplicate.
+  // Only published, non-deleted products are reportable: otherwise probing IDs
+  // would disclose the existence of another user's unpublished catalog drafts.
+  if (kind === 'rating') {
+    if (!run('UPDATE order_ratings SET id = id WHERE id = ?', [id]).changes) throw notFound('Rating');
+  } else {
+    if (!run("UPDATE products SET id = id WHERE id = ? AND status = 'active' AND deleted_at IS NULL", [id]).changes) {
+      throw notFound('Product');
+    }
+  }
 
   // Reporting the same thing twice is a duplicate, not a second signal — otherwise a
   // single annoyed user can make any target look like a crisis.
@@ -227,6 +235,11 @@ function getReport(reportId) {
       `SELECT rt.*, c.name_ar AS author_company_ar, c.name_en AS author_company_en
          FROM order_ratings rt LEFT JOIN companies c ON c.id = rt.author_company_id
         WHERE rt.id = ?`, [Number(r.target_id)]);
+  } else if (r.target_kind === 'product') {
+    // Context is available to moderators, but an actual catalog review/archive
+    // still requires the independent products.review capability.
+    out.target = get(`SELECT id, sku, name_ar, name_en, description_ar, description_en, status
+                        FROM products WHERE id = ?`, [Number(r.target_id)]) || null;
   }
   return out;
 }

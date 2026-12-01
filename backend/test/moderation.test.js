@@ -439,3 +439,65 @@ test('reports: queue pagination exposes the next page and accurate metadata', as
   assert.equal(two.json.data.length, 1);
   assert.notEqual(one.json.data[0].id, two.json.data[0].id);
 });
+
+test('content reports: public products can be reported without exposing draft products', async () => {
+  const staff = await newModerator();
+  const product = db.get("SELECT id, name_ar FROM products WHERE status = 'active' AND deleted_at IS NULL LIMIT 1");
+  assert.ok(product);
+  const filed = await call('POST', '/reports', {
+    target_kind: 'product', target_id: Number(product.id), reason: 'Misleading description',
+  }, A.outsider.token);
+  assert.equal(filed.status, 201, JSON.stringify(filed.json));
+  const report = await call('GET', `/reports/${filed.json.data.id}`, null, staff.token);
+  assert.equal(report.status, 200, JSON.stringify(report.json));
+  assert.equal(Number(report.json.data.target.id), Number(product.id));
+  assert.equal(report.json.data.target.name_ar, product.name_ar);
+  assert.equal(report.json.data.moderation, null, 'product review is a separate capability');
+  const duplicate = await call('POST', '/reports', {
+    target_kind: 'product', target_id: Number(product.id), reason: 'Misleading description again',
+  }, A.outsider.token);
+  assert.equal(duplicate.status, 409);
+  const hidden = await call('POST', '/admin/moderation/decisions', {
+    target_kind: 'product', target_id: Number(product.id), action: 'hid', reason: 'misleading',
+  }, staff.token);
+  assert.equal(hidden.status, 400, 'content.moderate must not bypass product-review authority');
+  const taxonomy = db.get('SELECT id FROM taxonomy_nodes LIMIT 1');
+  const draft = db.run("INSERT INTO products (sku, name_ar, taxonomy_node_id, status) VALUES (?, ?, ?, 'draft')",
+    [`private-report-${Date.now()}`, 'Private draft', taxonomy.id]).id;
+  for (const targetId of [Number(draft), 99999999]) {
+    const denied = await call('POST', '/reports', {
+      target_kind: 'product', target_id: targetId, reason: 'Potential issue',
+    }, A.outsider.token);
+    assert.equal(denied.status, 404, JSON.stringify(denied.json));
+  }
+});
+
+test('moderation: independent PostgreSQL processes serialize simultaneous hide decisions', { timeout: 30000 }, async (t) => {
+  if (!process.env.DATABASE_URL && !process.env.PG_URL) return t.skip('requires real PostgreSQL');
+  const { fork } = require('node:child_process');
+  await enableModeration(true);
+  const rating = await completedOrderWithRating({ rating: 3 });
+  const admin = db.get("SELECT id FROM users WHERE email = 'admin@industrix.local'");
+  const workers = [0, 1].map(() => fork(path.join(__dirname, 'fixtures', 'moderation-racer.js'),
+    [String(rating.ratingId), String(admin.id)], { stdio: ['ignore', 'ignore', 'pipe', 'ipc'], env: process.env }));
+  const errors = ['', ''];
+  workers.forEach((worker, i) => worker.stderr.on('data', (d) => { errors[i] += d.toString(); }));
+  try {
+    const results = workers.map((worker, i) => new Promise((resolve, reject) => {
+      worker.on('error', reject);
+      worker.on('exit', (code) => { if (code !== 0) reject(new Error(`racer ${i} exit ${code}: ${errors[i]}`)); });
+      worker.on('message', (message) => {
+        if (message.ready) {
+          worker.ready = true;
+          if (workers.every((w) => w.ready)) workers.forEach((w) => w.send('go'));
+        } else resolve(message);
+      });
+    }));
+    const outcome = await Promise.all(results);
+    assert.deepEqual(outcome.map((r) => r.status).sort(), [201, 409], JSON.stringify(outcome));
+    assert.equal(Number(db.get("SELECT COUNT(*) c FROM moderation_actions WHERE target_kind = 'rating' AND target_id = ?", [rating.ratingId]).c), 1);
+    assert.equal(Number(db.get("SELECT COUNT(*) c FROM notifications WHERE kind = 'rating.hidden' AND ref_kind = 'order' AND ref_id = ?", [rating.orderId]).c), 1);
+  } finally {
+    workers.forEach((worker) => { if (worker.connected) worker.kill(); });
+  }
+});

@@ -55,7 +55,7 @@ company (or super-admin), in addition to `offers.manage`; the same scope protect
 `GET /companies/:id/offers`. A supplier offer screen uses that endpoint and provides a searchable product picker
 for creating a simple EGP offer.
 The cross-company creation test failed before the fix and now passes. Broader
-content moderation and multi-process concurrency remain outstanding.
+content moderation remains outstanding; the PostgreSQL concurrency increment is described below.
 
 ## Current verification
 
@@ -83,3 +83,32 @@ addition to repository calls. It explicitly traces the dynamic auth and onboardi
 forwarders to their literal call sites and rejects newly introduced dynamic API
 calls until they are accounted for. This is static registration coverage, not a
 claim that every authenticated workflow has been exercised end to end.
+
+CI run 46640384635 on `1b470d2` concluded 4/4 after rerunning its failed
+SQLite backend job. The first attempt failed all five e2e cases because the child
+server did not answer within 25 seconds; its output was empty, so the cause is
+unconfirmed. The identical failed job passed on rerun. This remains a flaky-test
+risk, not a diagnosed or fixed defect. The Flutter and real-PostgreSQL jobs passed
+on the first attempt.
+
+## Product reports and concurrent decisions (increment)
+
+Active, non-deleted products can be reported from the catalog. Draft, deleted and
+missing products return 404; repeated open reports by the same user return 409.
+Moderators can see limited product context. Product decisions remain outside the
+rating-only decision endpoint: catalog review/archive has separate authority and
+is not yet integrated with report triage. The product-report widget test requires
+Flutter CI; Flutter is not installed locally.
+
+A PostgreSQL test starts two independent Node processes against the same rating
+and releases them together. One hide succeeds, the other conflicts; exactly one
+action and author notification remain. It is skipped on SQLite, so it does not
+establish multi-process SQLite behavior. The current local SQLite suite passed
+338 tests with one PostgreSQL-only skip. The test:pg run passed 224 with one
+SQLite-only skip; some older files in that command still force SQLite.
+
+**Evidence access gap:** file reads currently allow the uploader, super-admin,
+and members of a linked company, but dispute evidence attachment does not itself
+link the file to the opening company. Consequently another member who can view
+the dispute may be unable to read its file. The counterparty is intentionally
+not granted access to the other side's dispute. This gap is not fixed yet.

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import '../../core/api/api_client.dart';
 import '../../core/api/repositories.dart';
 import '../../core/l10n/app_strings.dart';
+import '../moderation/report_dialog.dart';
 
 class CompanyRatingsSheet extends StatefulWidget {
   const CompanyRatingsSheet({super.key, required this.api, required this.companyId});
@@ -54,62 +55,11 @@ class _CompanyRatingsSheetState extends State<CompanyRatingsSheet> {
                   tooltip: AppStrings.get('reportRating', locale),
                   icon: const Icon(Icons.flag_outlined),
                   onPressed: () => showDialog<void>(context: context, builder: (_) =>
-                    _ReportRatingDialog(api: widget.api, ratingId: (raw['id'] as num).toInt())),
+                    ReportDialog(api: widget.api, targetKind: 'rating', targetId: (raw['id'] as num).toInt())),
                 ) : null,
               ),
           ]);
         },
       ));
-  }
-}
-
-class _ReportRatingDialog extends StatefulWidget {
-  const _ReportRatingDialog({required this.api, required this.ratingId});
-  final ApiClient api;
-  final int ratingId;
-
-  @override
-  State<_ReportRatingDialog> createState() => _ReportRatingDialogState();
-}
-
-class _ReportRatingDialogState extends State<_ReportRatingDialog> {
-  final _reason = TextEditingController();
-  bool _saving = false;
-
-  @override
-  void dispose() { _reason.dispose(); super.dispose(); }
-
-  Future<void> _submit() async {
-    final locale = Localizations.localeOf(context);
-    if (_reason.text.trim().length < 3) {
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(AppStrings.get('required', locale))));
-      return;
-    }
-    setState(() => _saving = true);
-    try {
-      await ModerationRepository(widget.api).reportRating(widget.ratingId, _reason.text.trim());
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(AppStrings.get('reportSent', locale))));
-      Navigator.pop(context);
-    } catch (_) {
-      if (!mounted) return;
-      setState(() => _saving = false);
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(AppStrings.get('reportFailed', locale))));
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final locale = Localizations.localeOf(context);
-    return AlertDialog(
-      title: Text(AppStrings.get('reportRating', locale)),
-      content: TextField(controller: _reason, maxLength: 1000, maxLines: 3,
-        decoration: InputDecoration(labelText: AppStrings.get('reportReason', locale))),
-      actions: [
-        TextButton(onPressed: _saving ? null : () => Navigator.pop(context),
-          child: Text(MaterialLocalizations.of(context).cancelButtonLabel)),
-        ElevatedButton(onPressed: _saving ? null : _submit, child: Text(AppStrings.get('reportRating', locale))),
-      ],
-    );
   }
 }

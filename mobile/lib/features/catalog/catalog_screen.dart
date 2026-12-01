@@ -4,6 +4,7 @@ import '../../core/api/repositories.dart';
 import '../../core/l10n/app_strings.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/util/formatting.dart';
+import '../moderation/report_dialog.dart';
 
 class CatalogScreen extends StatefulWidget {
   const CatalogScreen({super.key, this.api});
@@ -143,6 +144,13 @@ class _CatalogScreenState extends State<CatalogScreen> {
                     : p['description_ar'].toString()),
               ],
               const SizedBox(height: 20),
+              Align(alignment: AlignmentDirectional.centerStart, child: TextButton.icon(
+                onPressed: () => showDialog<void>(context: ctx, builder: (_) => ReportDialog(
+                  api: widget.api ?? ApiClient(), targetKind: 'product', targetId: id,
+                )),
+                icon: const Icon(Icons.flag_outlined),
+                label: Text(AppStrings.get('reportProduct', locale)),
+              )),
               Text(AppStrings.get('offersTitle', locale), style: Theme.of(ctx).textTheme.titleMedium),
               if (((p['offers'] as List?) ?? const []).isEmpty)
                 Padding(
