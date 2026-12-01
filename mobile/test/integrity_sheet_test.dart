@@ -24,7 +24,7 @@ void main() {
       api: ApiClient(client: client, store: MemoryTokenStore()),
     ))));
     await tester.enterText(find.byType(TextField), '42');
-    await tester.testTextInput.hide();
+    tester.testTextInput.hide();
     await tester.tap(find.text('Show signals'));
     await tester.pumpAndSettle();
     final error = tester.takeException();
