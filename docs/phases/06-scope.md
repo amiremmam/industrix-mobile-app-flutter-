@@ -126,8 +126,7 @@ archive lifecycle records a revision, and the report resolves in the same databa
 transaction. This is terminal archive, not reversible rating hide/restore. Public
 catalog detail and searches no longer return inactive products, and archived
 products' variants/relations are not public. Existing supplier-private records
-remain visible to their owners. Moderators still have no mobile queue UI; these
-operations are available through the API only.
+remain visible to their owners. The subsequent mobile moderation queue exposes these operations; see below.
 
 Flutter CI run 46650882781 at `79c85d6` passed analysis, widget tests (including
 the product-report dialog), and debug APK, as well as the other three jobs. The
@@ -148,5 +147,9 @@ users also holding `products.review`. Each decision requires a reason and produc
 archive has an explicit irreversible warning. Rating decisions and report status
 are separate operations; product archive resolves the report transactionally.
 The screen reports failures and allows retries; the default-off flag and permission
-checks still apply on the server. Widget tests and Flutter CI for this increment
-must be verified before treating the UI as complete.
+checks still apply on the server. Widget tests cover profile permission visibility, rating hide and report resolution,
+product archive permission/confirmation, filter selection and retry. CI run
+46658523983 on `2d93ef7` passed all four jobs, including Flutter analysis, tests
+and dev APK, SQLite/parity, real PostgreSQL and Docker. Static mobile route
+liveness plus Phase 0 tests passed 15/15 locally. This does not establish full
+end-to-end human workflow coverage or complete Phase 6.
