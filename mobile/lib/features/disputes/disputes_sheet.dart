@@ -3,6 +3,7 @@ import 'package:file_picker/file_picker.dart';
 import '../../core/api/api_client.dart';
 import '../../core/api/repositories.dart';
 import '../../core/l10n/app_strings.dart';
+import 'pending_evidence.dart';
 
 class DisputesSheet extends StatefulWidget {
   const DisputesSheet({super.key, required this.api, required this.orderId});
@@ -79,7 +80,7 @@ class _DisputesSheetState extends State<DisputesSheet> {
                   trailing: const Icon(Icons.chevron_right),
                   onTap: () => showModalBottomSheet<void>(
                     context: context, isScrollControlled: true,
-                    builder: (_) => _DisputeDetail(repo: _repo, id: (dispute['id'] as num).toInt()),
+                    builder: (_) => _DisputeDetail(api: widget.api, repo: _repo, id: (dispute['id'] as num).toInt()),
                   ),
                 ),
               const Divider(),
@@ -97,7 +98,8 @@ class _DisputesSheetState extends State<DisputesSheet> {
 }
 
 class _DisputeDetail extends StatefulWidget {
-  const _DisputeDetail({required this.repo, required this.id});
+  const _DisputeDetail({required this.api, required this.repo, required this.id});
+  final ApiClient api;
   final TradingRepository repo;
   final int id;
 
@@ -111,6 +113,43 @@ class _DisputeDetailState extends State<_DisputeDetail> {
   bool _saving = false;
   int? _pendingFileId;
   String? _pendingFileName;
+  String? _pendingKey;
+  bool _pendingLoading = true;
+  bool _pendingFailed = false;
+  late final PendingEvidenceStore _pending = PendingEvidenceStore(widget.api);
+
+  @override
+  void initState() {
+    super.initState();
+    _restorePending();
+  }
+
+  Future<void> _restorePending() async {
+    if (mounted) setState(() { _pendingLoading = true; _pendingFailed = false; });
+    try {
+      final key = await _pending.keyFor(widget.id);
+      final saved = await _pending.load(key);
+      if (!mounted) return;
+      setState(() {
+        _pendingKey = key;
+        _pendingFileId = saved?['id'] as int?;
+        _pendingFileName = saved?['name'] as String?;
+        _pendingLoading = false;
+      });
+    } catch (_) {
+      if (mounted) setState(() { _pendingLoading = false; _pendingFailed = true; });
+    }
+  }
+
+  Future<void> _discardPending() async {
+    try {
+      await _pending.clear(_pendingKey!);
+      if (mounted) setState(() { _pendingFileId = null; _pendingFileName = null; });
+    } catch (_) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        content: Text(AppStrings.get('evidenceFailed', Localizations.localeOf(context)))));
+    }
+  }
 
   @override
   void dispose() {
@@ -136,6 +175,8 @@ class _DisputeDetailState extends State<_DisputeDetail> {
 
   Future<void> _attachFile() async {
     final locale = Localizations.localeOf(context);
+    if (_pendingKey == null) return;
+    final pendingKey = _pendingKey!;
     setState(() => _saving = true);
     try {
       if (_pendingFileId == null) {
@@ -156,15 +197,19 @@ class _DisputeDetailState extends State<_DisputeDetail> {
           return;
         }
         final uploaded = await widget.repo.uploadEvidenceFile(bytes, file.name, mime);
-        if (!mounted) return;
         final id = uploaded['id'];
         if (id is! num) throw const FormatException('Missing file id');
+        // Persist before testing mounted: closing the sheet during upload must
+        // not lose a successfully returned file ID.
+        await _pending.save(pendingKey, id.toInt(), file.name);
+        if (!mounted) return;
         _pendingFileId = id.toInt();
         _pendingFileName = file.name;
       }
       // If this second request fails, keep the uploaded ID for a retry instead of
       // silently uploading another private file every time the user retries.
       await widget.repo.addDisputeFile(widget.id, _pendingFileId!);
+      await _pending.clear(pendingKey);
       if (!mounted) return;
       setState(() {
         _pendingFileId = null;
@@ -206,12 +251,19 @@ class _DisputeDetailState extends State<_DisputeDetail> {
               ElevatedButton(onPressed: _saving ? null : _addNote,
                 child: Text(AppStrings.get('addEvidence', locale))),
               Text(AppStrings.get('evidenceFileTypes', locale)),
+            ],
+            if (_pendingLoading) Text(AppStrings.get('loading', locale)),
+            if (_pendingFailed) TextButton(onPressed: _restorePending,
+              child: Text(AppStrings.get('retry', locale))),
+            if (!_pendingLoading && !_pendingFailed && (_pendingFileId != null || d['status'] == 'open' || d['status'] == 'under_review')) ...[
               if (_pendingFileName != null) Text(_pendingFileName!),
               OutlinedButton.icon(
                 onPressed: _saving ? null : _attachFile,
                 icon: const Icon(Icons.attach_file),
                 label: Text(AppStrings.get(_pendingFileId == null ? 'addEvidenceFile' : 'retryEvidenceFile', locale)),
               ),
+              if (_pendingFileId != null) TextButton(onPressed: _saving ? null : _discardPending,
+                child: Text(AppStrings.get('discardPendingEvidence', locale))),
             ],
           ]);
         },

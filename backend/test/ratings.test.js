@@ -302,6 +302,10 @@ test('dispute: evidence is a list, and only your own uploaded file can be attach
 
   const own = await call('POST', `/disputes/${disputeId}/evidence`, { kind: 'file', file_id: A.buyer.fileId }, A.buyer.token);
   assert.equal(own.status, 201, JSON.stringify(own.json));
+  // Retrying after a lost response must not add a second evidence row.
+  const retry = await call('POST', `/disputes/${disputeId}/evidence`, { kind: 'file', file_id: A.buyer.fileId }, A.buyer.token);
+  assert.equal(retry.status, 201, JSON.stringify(retry.json));
+  assert.equal(Number(retry.json.data.id), Number(own.json.data.id));
 
   // Somebody else's file: attaching it would let a caller pull a document they do
   // not own into a record they can then read.
@@ -330,6 +334,8 @@ test('dispute: the transition map is enforced and every step is audited', async 
   assert.equal(deniedResolve.status, 403, JSON.stringify(deniedResolve.json));
   assert.equal(db.get('SELECT COUNT(*) c FROM dispute_events WHERE dispute_id = ?', [disputeId]).c, 1);
 
+  const originalFile = await call('POST', `/disputes/${disputeId}/evidence`, { kind: 'file', file_id: A.buyer.fileId }, A.buyer.token);
+  assert.equal(originalFile.status, 201);
   const review = await call('PATCH', `/disputes/${disputeId}/status`, { status: 'under_review' }, A.admin.token);
   assert.equal(review.status, 200, JSON.stringify(review.json));
   const resolved = await call('PATCH', `/disputes/${disputeId}/status`, { status: 'resolved', resolution: 'Refunded shipping' }, A.admin.token);
@@ -342,6 +348,15 @@ test('dispute: the transition map is enforced and every step is audited', async 
   const view = await call('GET', `/disputes/${disputeId}`, null, A.buyer.token);
   assert.deepEqual(view.json.data.history.map((h) => h.to_status), ['open', 'under_review', 'resolved']);
   assert.equal(view.json.data.history.at(-1).note, 'Refunded shipping');
+  // A lost acknowledgement can be retried even after resolution, but a new file cannot.
+  const retry = await call('POST', `/disputes/${disputeId}/evidence`, { kind: 'file', file_id: A.buyer.fileId }, A.buyer.token);
+  assert.equal(retry.status, 201);
+  assert.equal(Number(retry.json.data.id), Number(originalFile.json.data.id));
+  const otherFile = await newActor('factory', 'factory');
+  const newId = db.get('SELECT id FROM users WHERE email = ?', [otherFile.email]).id;
+  db.run('INSERT INTO company_members (company_id, user_id) VALUES (?, ?)', [A.buyer.companyId, newId]);
+  const lateFile = await call('POST', `/disputes/${disputeId}/evidence`, { kind: 'file', file_id: otherFile.fileId }, otherFile.token);
+  assert.equal(lateFile.status, 409);
   // Evidence can no longer be added once terminal.
   const late = await call('POST', `/disputes/${disputeId}/evidence`, { kind: 'note', note: 'too late' }, A.buyer.token);
   assert.equal(late.status, 409, JSON.stringify(late.json));

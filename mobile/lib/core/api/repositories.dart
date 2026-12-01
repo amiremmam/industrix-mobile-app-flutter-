@@ -66,6 +66,9 @@ class ModerationRepository {
   Future<Map<String, dynamic>> report(int id) async =>
       (await _api.get('/reports/$id')) as Map<String, dynamic>;
 
+  Future<Map<String, dynamic>> companyIntegrity(int companyId) async =>
+      (await _api.get('/admin/integrity/companies/$companyId')) as Map<String, dynamic>;
+
   Future<void> setReportStatus(int id, String status, String resolution) async {
     await _api.patch('/admin/reports/$id', {'status': status, 'resolution': resolution});
   }

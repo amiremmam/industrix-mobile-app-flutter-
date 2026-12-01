@@ -248,12 +248,12 @@ function getDispute(userId, disputeId, { isAdmin = false } = {}) {
 }
 
 function addEvidence(userId, disputeId, { kind = 'file', fileId = null, note = null } = {}, ip) {
+  return transaction(() => {
+  // Share the same dispute lock with status transitions and competing retries.
+  if (!run('UPDATE disputes SET id = id WHERE id = ?', [disputeId]).changes) throw notFound('Dispute');
   const d = get('SELECT * FROM disputes WHERE id = ?', [disputeId]);
   if (!d) throw notFound('Dispute');
   if (!companiesOf(userId).includes(Number(d.opened_by_company_id))) throw notFound('Dispute');
-  if (d.status === 'resolved' || d.status === 'rejected') {
-    throw conflict(`This dispute is ${d.status}; evidence can no longer be added`);
-  }
   if (kind === 'file') {
     if (!fileId) throw badRequest('file_id is required for kind="file"');
     // Only a file the caller uploaded, so a dispute cannot be used to attach a
@@ -261,16 +261,24 @@ function addEvidence(userId, disputeId, { kind = 'file', fileId = null, note = n
     const f = get('SELECT id, owner_user_id FROM files WHERE id = ?', [fileId]);
     if (!f) throw badRequest(`Unknown file: ${fileId}`);
     if (Number(f.owner_user_id) !== Number(userId)) throw forbidden('You can attach only your own uploaded files');
+    // An acknowledgement may be lost after commit. Return the prior evidence even
+    // after closure, but never allow a new attachment to a terminal dispute.
+    const previous = get("SELECT * FROM dispute_evidence WHERE dispute_id = ? AND kind = 'file' AND file_id = ? AND added_by_user_id = ? ORDER BY id LIMIT 1", [disputeId, fileId, userId]);
+    if (previous) return previous;
   } else if (kind === 'note') {
     if (!note || !String(note).trim()) throw badRequest('note is required for kind="note"');
   } else {
     throw badRequest('kind must be "file" or "note"');
+  }
+  if (d.status === 'resolved' || d.status === 'rejected') {
+    throw conflict(`This dispute is ${d.status}; evidence can no longer be added`);
   }
   const { id } = run(
     `INSERT INTO dispute_evidence (dispute_id, kind, file_id, note, added_by_user_id) VALUES (?,?,?,?,?)`,
     [disputeId, kind, kind === 'file' ? fileId : null, note || null, userId]);
   audit(userId, 'dispute.evidence', 'dispute', disputeId, null, { kind, evidence_id: id }, ip);
   return get('SELECT * FROM dispute_evidence WHERE id = ?', [id]);
+  });
 }
 
 /**

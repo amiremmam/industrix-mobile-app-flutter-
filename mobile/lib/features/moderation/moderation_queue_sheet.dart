@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../../core/api/api_client.dart';
 import '../../core/api/repositories.dart';
 import '../../core/l10n/app_strings.dart';
+import 'integrity_sheet.dart';
 
 const _statusKeys = {
   'open': 'moderationOpen',
@@ -48,6 +49,9 @@ class _ModerationQueueSheetState extends State<ModerationQueueSheet> {
       child: Column(children: [
         Padding(padding: const EdgeInsets.all(16), child: Text(tr('moderationQueue'),
           style: Theme.of(context).textTheme.titleLarge)),
+        TextButton.icon(onPressed: () => showModalBottomSheet<void>(context: context,
+          isScrollControlled: true, builder: (_) => IntegritySheet(api: widget.api)),
+          icon: const Icon(Icons.insights_outlined), label: Text(tr('integrityTitle'))),
         Padding(padding: const EdgeInsets.symmetric(horizontal: 16), child: DropdownButtonFormField<String>(
           initialValue: _status,
           decoration: InputDecoration(labelText: tr('moderationStatus')),
