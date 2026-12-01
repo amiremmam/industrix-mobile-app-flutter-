@@ -2,8 +2,8 @@
 
 **Last updated:** 2026-11-27 (Phase 4 — financial architecture)
 **Branch of record:** `arena/0ea29feb-industrix-mobile-app-flutter`
-**Commit of record:** `c29b2ff` on the branch
-**CI evidence of record:** run **`46555638393`** at `c29b2ff` — **all four jobs
+**Commit of record:** `7ec6cc3` on the branch
+**CI evidence of record:** run **`46556397407`** at `7ec6cc3` — **all four jobs
 green** (Backend SQLite + PostgreSQL parity · Backend on a real PostgreSQL 16
 service · Docker build/boot/fail-closed · Flutter analyze + tests + APK).
 **Local test evidence:** `npm test` **310/310**, `npm run test:pg` **192/192**
@@ -44,6 +44,7 @@ Every marketplace commit has its own green run:
 | `5233f52` | `46554126742` | backend 3/3 green; Flutter red — the finance test asserted Arabic wording a bare `MaterialApp` cannot resolve |
 | `969254c` | `46554798247` | 4/4 — the fix, plus a localisation lesson re-learned and recorded |
 | `c29b2ff` | `46555638393` | 4/4 — the docs commit, verified rather than assumed |
+| `7ec6cc3` | `46556397407` | 4/4 — the docs commit, verified rather than assumed |
 
 > **Correction of an earlier entry in this file.** It said CI had not run on the
 > marketplace work. That was wrong: the workflows fire on every push and the runs
