@@ -1,0 +1,92 @@
+{
+  "data": {
+    "list": [
+      {
+        "id": 1,
+        "entity_kind": "quote",
+        "entity_id": 5,
+        "created_at": "<timestamp>",
+        "last_message_at": "<timestamp>",
+        "members": [
+          {
+            "company_id": 1,
+            "side": "buyer"
+          },
+          {
+            "company_id": 2,
+            "side": "supplier"
+          }
+        ],
+        "my_side": "supplier",
+        "unread": 2
+      }
+    ],
+    "thread": {
+      "id": 1,
+      "entity_kind": "quote",
+      "entity_id": 5,
+      "created_at": "<timestamp>",
+      "last_message_at": "<timestamp>",
+      "members": [
+        {
+          "company_id": 1,
+          "side": "buyer"
+        },
+        {
+          "company_id": 2,
+          "side": "supplier"
+        }
+      ],
+      "my_side": "supplier",
+      "unread": 0,
+      "messages": [
+        {
+          "id": 1,
+          "sender_user_id": 2,
+          "body": "هل يمكن التسليم يوم الخميس؟",
+          "kind": "text",
+          "created_at": "<timestamp>"
+        },
+        {
+          "id": 2,
+          "sender_user_id": 2,
+          "body": "نحتاج تأكيد موقع التسليم",
+          "kind": "text",
+          "created_at": "<timestamp>"
+        }
+      ]
+    },
+    "entity": {
+      "entity_kind": "quote",
+      "entity_id": 5,
+      "my_company_id": 2,
+      "counterparties": [
+        {
+          "company_id": 1,
+          "side": "buyer"
+        }
+      ],
+      "threads": [
+        {
+          "id": 1,
+          "entity_kind": "quote",
+          "entity_id": 5,
+          "created_at": "<timestamp>",
+          "last_message_at": "<timestamp>",
+          "members": [
+            {
+              "company_id": 1,
+              "side": "buyer"
+            },
+            {
+              "company_id": 2,
+              "side": "supplier"
+            }
+          ],
+          "my_side": "supplier",
+          "unread": 0
+        }
+      ]
+    }
+  }
+}

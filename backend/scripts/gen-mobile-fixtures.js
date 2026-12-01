@@ -306,6 +306,58 @@ const outDir = path.join(__dirname, '..', '..', 'mobile', 'test', 'fixtures');
     };
   }
 
+  /**
+   * Phase 5: a thread that actually has messages in it.
+   *
+   * Captured as the SUPPLIER sees it — the side whose unread badge matters. An empty
+   * thread would pin nothing, so this opens a real thread on a real quote, has the buyer
+   * write twice, and captures the list (with the badge) and the thread (with the
+   * messages) as they come back.
+   */
+  async function captureThread() {
+    const adminT = (await call('POST', '/auth/login', { identifier: 'admin@industrix.local', password: 'Admin123!' })).body.data.accessToken;
+    const buyerT = (await call('POST', '/auth/login', { identifier: 'factory@demo.local', password: 'Factory123!' })).body.data.accessToken;
+    const supplierT = (await call('POST', '/auth/login', { identifier: 'supplier@demo.local', password: 'Supplier123!' })).body.data.accessToken;
+    const must = (r, step, want = 201) => {
+      if (r.status !== want) throw new Error(`fixture capture: ${step} failed ${r.status}: ${JSON.stringify(r.body)}`);
+      return r.body.data;
+    };
+    must(await call('PATCH', '/admin/feature-flags/comms.threads', { enabled: true }, adminT), 'enable flag', 200);
+
+    const buyerCompany = (await call('GET', '/me', null, buyerT)).body.data.companies[0].id;
+    const supplierCompany = (await call('GET', '/me', null, supplierT)).body.data.companies[0].id;
+    const rfq = must(await call('POST', '/rfqs', {
+      buyer_company_id: buyerCompany, type: 'product', title: 'طلب محادثة',
+      items: [{ description: 'بند محادثة', qty: 2 }], recipient_company_ids: [supplierCompany],
+    }, buyerT), 'create RFQ');
+    const quote = must(await call('POST', `/rfqs/${rfq.id}/quotes`, {
+      supplier_company_id: supplierCompany,
+      lines: [{ description: 'بند محادثة', qty: 2, unit_price: 500, currency: 'EGP' }],
+    }, supplierT), 'submit quote');
+
+    const thread = must(await call('POST', '/conversations', {
+      entity_kind: 'quote', entity_id: quote.id, counterparty_company_id: supplierCompany,
+    }, buyerT), 'open thread');
+    must(await call('POST', `/conversations/${thread.id}/messages`,
+      { body: 'هل يمكن التسليم يوم الخميس؟' }, buyerT), 'first message');
+    must(await call('POST', `/conversations/${thread.id}/messages`,
+      { body: 'نحتاج تأكيد موقع التسليم' }, buyerT), 'second message');
+
+    // The LIST first, so the unread badge is captured before reading marks it read.
+    const list = (await call('GET', '/conversations', null, supplierT)).body.data;
+    const row = list.find((t) => Number(t.id) === Number(thread.id));
+    if (!row || row.unread < 1) {
+      throw new Error(`fixture capture: the supplier should have unread messages, saw ${JSON.stringify(row)}`);
+    }
+    return {
+      data: {
+        list,
+        thread: (await call('GET', `/conversations/${thread.id}`, null, supplierT)).body.data,
+        entity: (await call('GET', `/entities/quote/${quote.id}/conversations`, null, supplierT)).body.data,
+      },
+    };
+  }
+
   // The endpoints the mobile client actually uses. Adding one here is how a new
   // screen gets its contract pinned.
   const captures = {
@@ -331,6 +383,8 @@ const outDir = path.join(__dirname, '..', '..', 'mobile', 'test', 'fixtures');
     rfq_negotiation: await captureNegotiatedRfq(),
     // Phase 4: a real settled order, captured with the commission honestly unresolved.
     finance_obligations: await captureFinance(),
+    // Phase 5: a real thread with unread messages, as the supplier sees it.
+    thread: await captureThread(),
   };
 
   // NORMALISATION — necessary, and the reason is worth recording. Two runs of this

@@ -68,6 +68,10 @@ const BUCKETS = {
   'catalog.export': { limit: 2, windowMs: 24 * 60 * 60 * 1000, description: 'bulk exports per day' },
   'company.list': { limit: 2000, windowMs: 60 * 60 * 1000, description: 'company directory rows per hour' },
   'company.detail': { limit: 800, windowMs: 60 * 60 * 1000, description: 'company profile views per hour' },
+  // Phase 5. Charged PER MESSAGE RETURNED, not per request: the thing worth protecting is
+  // the history (who said what, when, at what price), and `limit=1` a hundred times costs
+  // the same as `limit=100` once — which is the whole reason these budgets count records.
+  'comms.thread': { limit: 2000, windowMs: 60 * 60 * 1000, description: 'message rows per hour' },
 };
 
 function bucketFor(name) {

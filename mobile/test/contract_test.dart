@@ -72,6 +72,48 @@ void main() {
       expect(legs.map((l) => l['leg_number']).whereType<int>().toList(), containsAll(<int>[1, 2]));
     });
 
+    test('a thread carries its entity, its parties and a per-member unread count', () async {
+      // Phase 5's contract, over a payload captured from a real thread with two messages in
+      // it. The two facts worth pinning:
+      //
+      //   1. a thread says what it is ABOUT (entity_kind + entity_id), because the old
+      //      pair-keyed shape could not — and "messages with supplier A" is not a topic;
+      //   2. the unread count is per MEMBER and it is the badge the list screen shows.
+      final api = _clientServing('thread');
+      final payload = await api.get('/conversations/1') as Map<String, dynamic>;
+
+      final list = (payload['list'] as List).cast<Map<String, dynamic>>();
+      expect(list, isNotEmpty, reason: 'the capture must contain a real thread, not an empty list');
+      final row = list.first;
+      expect(row['entity_kind'], isA<String>());
+      expect(row['entity_id'], isA<int>());
+      expect(row['unread'], isA<int>());
+      expect(row['unread'], greaterThan(0),
+          reason: 'the capture is taken BEFORE reading, so the badge must be nonzero');
+      expect((row['members'] as List), isNotEmpty);
+
+      final thread = (payload['thread'] as Map).cast<String, dynamic>();
+      expect(thread['id'], isA<int>());
+      final messages = (thread['messages'] as List).cast<Map<String, dynamic>>();
+      expect(messages.length, greaterThanOrEqualTo(2));
+      // Oldest first: a record reads in the order it happened.
+      expect(messages.first['id'], lessThan(messages.last['id'] as int));
+      for (final m in messages) {
+        expect(m['body'], isA<String>());
+        expect(m['sender_user_id'], isA<int>());
+        expect(m['created_at'], isA<String>());
+      }
+      // Reading the thread marks it read, so the same payload's thread view has no unread.
+      expect(thread['unread'], 0,
+          reason: 'fetching a thread marks it read; the badge must clear on the same response');
+
+      // Counterparties are named by SIDE as well as id, and a supplier's only counterparty
+      // on a quote is the buyer — which is the scoping rule, stated in the payload.
+      final entity = (payload['entity'] as Map).cast<String, dynamic>();
+      final counterparties = (entity['counterparties'] as List).cast<Map<String, dynamic>>();
+      expect(counterparties.map((c) => c['side']), contains('buyer'));
+    });
+
     test('a settled order records what is owed, and says plainly when the rate is unset', () async {
       // Phase 4's client-side acceptance, over a payload captured from a real completed
       // order. Two things must survive the trip to the app:

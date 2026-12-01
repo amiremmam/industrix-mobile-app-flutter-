@@ -99,5 +99,14 @@
       "policies",
       "settlements"
     ]
+  },
+  {
+    "name": "thread",
+    "shape": "object",
+    "keys": [
+      "entity",
+      "list",
+      "thread"
+    ]
   }
 ]

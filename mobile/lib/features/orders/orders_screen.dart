@@ -6,6 +6,7 @@ import '../../core/theme/app_theme.dart';
 import '../../core/util/formatting.dart';
 import 'shipment_sheets.dart';
 import '../finance/finance_sheet.dart';
+import '../messages/threads_sheet.dart';
 import 'service_orders_sheet.dart';
 import 'shipment_legs_sheet.dart';
 
@@ -57,7 +58,9 @@ class _OrdersScreenState extends State<OrdersScreen> {
             alignment: AlignmentDirectional.centerEnd,
             child: Padding(
               padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
-              child: Row(mainAxisSize: MainAxisSize.min, children: [
+              // Wrap, not Row: three actions with Arabic labels do not fit a narrow phone,
+              // and a horizontal Row would overflow rather than move to a second line.
+              child: Wrap(alignment: WrapAlignment.end, spacing: 4, children: [
                 TextButton.icon(
                   onPressed: () => showModalBottomSheet<void>(
                     context: context,
@@ -77,6 +80,16 @@ class _OrdersScreenState extends State<OrdersScreen> {
                   ),
                   icon: const Icon(Icons.account_balance_wallet_outlined, size: 18),
                   label: Text(AppStrings.get('finance', locale)),
+                ),
+                // Phase 5: conversations about those same orders and quotes.
+                TextButton.icon(
+                  onPressed: () => showModalBottomSheet<void>(
+                    context: context,
+                    isScrollControlled: true,
+                    builder: (_) => ThreadsSheet(api: widget.api),
+                  ),
+                  icon: const Icon(Icons.forum_outlined, size: 18),
+                  label: Text(AppStrings.get('messages', locale)),
                 ),
               ]),
             ),

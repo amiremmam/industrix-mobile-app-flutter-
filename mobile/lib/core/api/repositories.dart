@@ -168,6 +168,39 @@ class TradingRepository {
   /// Two numbers, never one net figure — a single "balance" hides which side it is on.
   Future<Map<String, dynamic>> myFinance() async =>
       (await _api.get('/finance/me')) as Map<String, dynamic>;
+
+  // ── Phase 5: conversations about an entity ────────────────────────────────
+  // A thread is about a THING, not a pair of companies, so every call names the entity.
+  // The client never sends a participant: membership is decided by the server from the
+  // entity's own parties, and a `company_id` in a body would be ignored rather than
+  // obeyed. That is why there is no `members` parameter here.
+
+  /// Threads the caller is a member of, newest activity first, each with its unread count.
+  Future<List<Map<String, dynamic>>> threads() async {
+    final data = await _api.get('/conversations') as List;
+    return data.cast<Map<String, dynamic>>();
+  }
+
+  /// Who can be talked to about an entity, and the threads the caller already has on it.
+  Future<Map<String, dynamic>> entityThreads(String kind, int entityId) async =>
+      (await _api.get('/entities/$kind/$entityId/conversations')) as Map<String, dynamic>;
+
+  /// Open (or find) the thread about an entity. `counterpartyCompanyId` selects among the
+  /// entity's parties; it cannot add one.
+  Future<Map<String, dynamic>> openThread(String kind, int entityId, {int? counterpartyCompanyId}) async =>
+      (await _api.post('/conversations', {
+        'entity_kind': kind,
+        'entity_id': entityId,
+        if (counterpartyCompanyId != null) 'counterparty_company_id': counterpartyCompanyId,
+      })) as Map<String, dynamic>;
+
+  /// One thread with its messages. Fetching marks it read server-side, which is what the
+  /// screen wants: the badge clears because the messages were actually shown.
+  Future<Map<String, dynamic>> thread(int threadId) async =>
+      (await _api.get('/conversations/$threadId')) as Map<String, dynamic>;
+
+  Future<Map<String, dynamic>> sendMessage(int threadId, String body) async =>
+      (await _api.post('/conversations/$threadId/messages', {'body': body})) as Map<String, dynamic>;
 }
 
 /// Phase 1 — installation and consultation work.

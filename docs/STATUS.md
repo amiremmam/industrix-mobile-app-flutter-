@@ -1,6 +1,6 @@
 # INDUSTRIX — single status document
 
-**Last updated:** 2026-11-27 (Phase 4 — financial architecture)
+**Last updated:** 2026-11-27 (Phase 5 — conversations)
 **Branch of record:** `arena/0ea29feb-industrix-mobile-app-flutter`
 **Commit of record:** `7ec6cc3` on the branch
 **CI evidence of record:** run **`46556397407`** at `7ec6cc3` — **all four jobs
@@ -428,6 +428,54 @@ vulnerabilities".
   found during the first real deploy.
 - Branch protection / required reviewers on the `production` environment cannot be
   verified from this sandbox; the owner must confirm them in the GitHub UI.
+
+## Phase 5 — conversations linked to an entity
+
+**Scope:** `docs/phases/05-scope.md` · **Migration:** `020_conversations.sql` ·
+**Engine:** `backend/src/comms.js` · **Gate:** existing flag `comms.threads` (default OFF).
+
+### The plan had to change, and that is the finding
+
+The scope promised to extend `conversations` (005) rather than introduce a second
+messaging table — two live sources of truth is how a schema rots. **It is impossible.**
+The table carries `UNIQUE(company_a_id, company_b_id)` as a *table constraint*: SQLite
+will not drop it, the portability rule forbids the rebuild, and the constraint makes the
+phase's own invariant **unsatisfiable** — two suppliers on one RFQ need two threads, and it
+rejects the second.
+
+So the old pair-keyed tables are **retired in the database** (`conversations_retired`),
+the way 013 retired `reviews`, and `threads` / `thread_members` / `thread_messages` are the
+only live ones. One source of truth, named in the database rather than in a commit message.
+
+### Membership is derived, and that is the whole security model
+
+There is no route that takes a participant and no `members` field in any body. Every read
+resolves "is this caller a party to this entity?" first; an outsider gets **404**, not 403,
+because whether a private thread exists is itself information. A hub operator is a party
+only if a receipt proves it handled *that* shipment.
+
+Five mutations of the access control were tried — dropping the membership check on read, on
+send, treating any caller as the buyer, accepting any company as counterparty, and
+un-sorting the pair key — **five caught, each by its own criterion**.
+
+### Defects the work surfaced
+
+| # | Defect | Consequence |
+|---|---|---|
+| 1 | unread counted by `created_at >` | one-second resolution: a message in the same second was never counted, so badges read 0 |
+| 2 | the open path stamped `last_read_at` at creation | the first message in a new thread was unread for nobody |
+| 3 | a test measured unread through the endpoint that **clears** it | asserted against state the request had just destroyed |
+
+Unread is now by message **id**, and is measured through the LIST, which must not mark
+anything read — a second list call proves it does not.
+
+### Evidence
+
+- `backend/test/comms.test.js` — 9 tests, including criterion 6 built on a **real** hub
+  receipt through Phase 2's endpoints.
+- SQLite **319/319**, real PostgreSQL 16.16 **201/201**, zero skips.
+- Mobile: captured fixture (unread 2 then 0), contract test, and a widget test requiring a
+  `2` badge and the **absence** of a `0` badge; 165 keys per locale, symmetric; 131 paths.
 
 ## Phase 4 — financial architecture, deliberately not activated
 

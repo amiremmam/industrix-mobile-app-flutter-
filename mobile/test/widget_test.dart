@@ -12,6 +12,7 @@ import 'package:industrix/core/storage/token_store.dart';
 import 'package:industrix/features/orders/service_orders_sheet.dart';
 import 'package:industrix/features/orders/shipment_legs_sheet.dart';
 import 'package:industrix/features/finance/finance_sheet.dart';
+import 'package:industrix/features/messages/threads_sheet.dart';
 import 'package:industrix/features/rfq/rfq_screen.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -167,6 +168,40 @@ MockClient financeMock({bool withheld = false}) {
             'settlements': const [],
             'totals': {'receivable': 1000, 'payable': 0},
           }
+        }),
+        200,
+        headers: _json);
+  });
+}
+
+
+/// Two real threads as the list screen receives them: one with unread messages, one
+/// already read. The pair is deliberate — a screen that renders only the first would pass
+/// while never proving that a zero badge is absent.
+MockClient threadsMock() {
+  return MockClient((req) async {
+    return http.Response(
+        jsonEncode({
+          'data': [
+            {
+              'id': 7, 'entity_kind': 'quote', 'entity_id': 12,
+              'created_at': '2026-01-01 10:00:00', 'last_message_at': '2026-01-01 11:00:00',
+              'members': [
+                {'company_id': 1, 'side': 'buyer'},
+                {'company_id': 2, 'side': 'supplier'},
+              ],
+              'my_side': 'supplier', 'unread': 2,
+            },
+            {
+              'id': 8, 'entity_kind': 'order', 'entity_id': 30,
+              'created_at': '2026-01-02 10:00:00', 'last_message_at': '2026-01-02 11:00:00',
+              'members': [
+                {'company_id': 1, 'side': 'buyer'},
+                {'company_id': 2, 'side': 'supplier'},
+              ],
+              'my_side': 'supplier', 'unread': 0,
+            },
+          ]
         }),
         200,
         headers: _json);
@@ -695,5 +730,31 @@ void _shipmentLegsSheetTests() {
     // Two chips now: the unset commission and the withholding.
     expect(find.byType(Chip), findsNWidgets(2), reason: _allTexts(tester));
     expect(find.byIcon(Icons.pause_circle_outline), findsOneWidget);
+  });
+
+  testWidgets('the thread list shows a badge only where there is something unread', (tester) async {
+    // The badge is per MEMBER, and zero is not a badge: a circle reading 0 is a
+    // notification that says "nothing". Two threads are served on purpose — one unread,
+    // one read — so the absence is tested as well as the presence.
+    await tester.pumpWidget(MaterialApp(
+      locale: const Locale('ar'),
+      localizationsDelegates: const [
+        DefaultMaterialLocalizations.delegate,
+        DefaultWidgetsLocalizations.delegate,
+      ],
+      home: Scaffold(body: ThreadsSheet(api: ApiClient(client: threadsMock(), store: MemoryTokenStore()))),
+    ));
+    await tester.pumpAndSettle();
+
+    expect(find.byType(ListTile), findsNWidgets(2), reason: _allTexts(tester));
+    // Exactly one badge, and it reads 2.
+    expect(find.widgetWithText(CircleAvatar, '2'), findsOneWidget,
+        reason: 'one unread badge: ${_allTexts(tester)}');
+    expect(find.widgetWithText(CircleAvatar, '0'), findsNothing,
+        reason: 'a zero badge would be a notification saying "nothing"');
+    // Each row says what it is ABOUT — an entity, not another company.
+    final texts = tester.widgetList<Text>(find.byType(Text)).map((t) => t.data).whereType<String>().toList();
+    expect(texts.where((t) => t.contains('quote') || t.contains('order')).length, 2,
+        reason: 'both rows must name their entity: ${texts.join(' | ')}');
   });
 }
