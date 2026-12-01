@@ -50,4 +50,32 @@ void main() {
     expect(saved, {'accepting_requests': true, 'availability': 'available', 'monthly_capacity': 40,
       'taxonomy_node_ids': [1, 2], 'primary_node_id': 1, 'governorate_ids': [1, 2]});
   });
+  testWidgets('member cannot edit and invalid ranges never submit', (tester) async {
+    var writes = 0;
+    final client = MockClient((req) async {
+      if (req.method == 'PATCH') writes++;
+      return http.Response(jsonEncode({'data': {
+        'profile': {'accepting_requests': 1, 'availability': 'available', 'min_qty': 2, 'max_qty': 10},
+        'taxonomy_detail': [], 'governorates': [],
+      }}), 200, headers: {'content-type': 'application/json'});
+    });
+    final api = ApiClient(client: client, store: MemoryTokenStore());
+    Widget sheet(bool canEdit) => MaterialApp(home: Scaffold(body: InterestsSheet(
+      key: ValueKey(canEdit), api: api, companyId: 42, canEdit: canEdit)));
+    await tester.pumpWidget(sheet(false));
+    await tester.pumpAndSettle();
+    expect(find.text('Edit categories'), findsNothing);
+    expect(find.text('Only the owner can edit interests'), findsOneWidget);
+    await tester.pumpWidget(sheet(true));
+    await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(find.widgetWithText(TextField, 'Minimum quantity'), 180,
+      scrollable: find.byType(Scrollable).first);
+    await tester.enterText(find.widgetWithText(TextField, 'Minimum quantity'), '20');
+    await tester.scrollUntilVisible(find.text('Save'), 180, scrollable: find.byType(Scrollable).first);
+    await tester.tap(find.text('Save'));
+    await tester.pumpAndSettle();
+    expect(writes, 0);
+    expect(find.textContaining('minimum no greater than maximum'), findsOneWidget);
+  });
+
 }
