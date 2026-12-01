@@ -2,9 +2,9 @@ import 'package:flutter/material.dart';
 import '../../core/api/api_client.dart';
 import '../../core/api/repositories.dart';
 import '../../core/l10n/app_strings.dart';
+import 'interest_picker.dart';
 
-/// Editing is limited to the controls represented here. PATCH deliberately omits
-/// categories and service areas, so changing availability cannot erase them.
+/// Only explicitly changed collections and numeric fields are sent in the PATCH.
 class InterestsSheet extends StatefulWidget {
   const InterestsSheet({super.key, required this.api, required this.companyId, required this.canEdit});
   final ApiClient api;
@@ -23,6 +23,22 @@ class _InterestsSheetState extends State<InterestsSheet> {
   bool _saving = false;
   bool _accepting = false;
   String _availability = 'available';
+  final _min = TextEditingController();
+  final _max = TextEditingController();
+  final _capacity = TextEditingController();
+  final _lead = TextEditingController();
+  final Set<String> _dirtyNumbers = {};
+  Map<int, Map<String, dynamic>> _categories = {};
+  Map<int, Map<String, dynamic>> _areas = {};
+  bool _categoriesChanged = false;
+  bool _areasChanged = false;
+  int? _primary;
+
+  @override
+  void dispose() {
+    _min.dispose(); _max.dispose(); _capacity.dispose(); _lead.dispose();
+    super.dispose();
+  }
 
   @override
   void initState() {
@@ -35,6 +51,21 @@ class _InterestsSheetState extends State<InterestsSheet> {
     final accepting = profile['accepting_requests'];
     final availability = profile['availability'];
     _data = data;
+    _min.text = profile['min_qty']?.toString() ?? '';
+    _max.text = profile['max_qty']?.toString() ?? '';
+    _capacity.text = profile['monthly_capacity']?.toString() ?? '';
+    _lead.text = profile['lead_days']?.toString() ?? '';
+    _dirtyNumbers.clear();
+    _categories = {for (final e in (data['taxonomy_detail'] as List? ?? []).whereType<Map<String, dynamic>>())
+      if (e['taxonomy_node_id'] is num) (e['taxonomy_node_id'] as num).toInt(): e};
+    _areas = {for (final e in (data['governorates'] as List? ?? []).whereType<Map<String, dynamic>>())
+      if (e['governorate_id'] is num) (e['governorate_id'] as num).toInt(): e};
+    _primary = null;
+    for (final entry in _categories.entries) {
+      if (entry.value['is_primary'] == 1 || entry.value['is_primary'] == true) _primary = entry.key;
+    }
+    _categoriesChanged = false;
+    _areasChanged = false;
     _accepting = accepting == true || accepting == 1;
     _availability = ['available', 'limited', 'unavailable'].contains(availability) ? availability as String : 'available';
   }
@@ -50,13 +81,35 @@ class _InterestsSheetState extends State<InterestsSheet> {
   }
 
   Future<void> _save() async {
-    setState(() => _saving = true);
     final locale = Localizations.localeOf(context);
+    final controllers = {'min_qty': _min, 'max_qty': _max, 'monthly_capacity': _capacity, 'lead_days': _lead};
+    final parsed = <String, num?>{};
+    for (final entry in controllers.entries) {
+      final text = entry.value.text.trim();
+      final number = text.isEmpty ? null : num.tryParse(text);
+      if (text.isNotEmpty && (number == null || !number.isFinite || number < 0 ||
+          (entry.key == 'lead_days' && number != number.roundToDouble()))) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(AppStrings.get('interestNumericInvalid', locale))));
+        return;
+      }
+      parsed[entry.key] = number;
+    }
+    if (parsed['min_qty'] != null && parsed['max_qty'] != null && parsed['min_qty']! > parsed['max_qty']!) {
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(AppStrings.get('interestNumericInvalid', locale))));
+      return;
+    }
+    final changes = <String, dynamic>{'accepting_requests': _accepting, 'availability': _availability};
+    for (final key in _dirtyNumbers) {
+      changes[key] = key == 'lead_days' ? parsed[key]?.toInt() : parsed[key];
+    }
+    if (_categoriesChanged) {
+      changes['taxonomy_node_ids'] = _categories.keys.toList();
+      if (_primary != null) changes['primary_node_id'] = _primary;
+    }
+    if (_areasChanged) changes['governorate_ids'] = _areas.keys.toList();
+    setState(() => _saving = true);
     try {
-      final data = await _repo.update(widget.companyId, {
-        'accepting_requests': _accepting,
-        'availability': _availability,
-      });
+      final data = await _repo.update(widget.companyId, changes);
       if (!mounted) return;
       setState(() { _apply(data); _saving = false; });
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(AppStrings.get('interestSaved', locale))));
@@ -66,6 +119,30 @@ class _InterestsSheetState extends State<InterestsSheet> {
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(AppStrings.get('interestSaveFailed', locale))));
     }
   }
+
+  Future<void> _editSelection(bool categories) async {
+    final selected = await showModalBottomSheet<Map<int, Map<String, dynamic>>>(context: context,
+      isScrollControlled: true, builder: (_) => InterestPicker(repo: _repo, categories: categories,
+        initial: (categories ? _categories : _areas).values.toList()));
+    if (!mounted || selected == null) return;
+    setState(() {
+      if (categories) {
+        _categories = selected;
+        if (!_categories.containsKey(_primary)) _primary = _categories.isEmpty ? null : _categories.keys.first;
+        _categoriesChanged = true;
+      } else {
+        _areas = selected;
+        _areasChanged = true;
+      }
+    });
+  }
+
+  Widget _numberField(String label, String key, TextEditingController controller, Locale locale) => TextField(
+    controller: controller, enabled: widget.canEdit && !_saving,
+    keyboardType: const TextInputType.numberWithOptions(decimal: true),
+    decoration: InputDecoration(labelText: AppStrings.get(label, locale)),
+    onChanged: (_) => _dirtyNumbers.add(key),
+  );
 
   String _names(String key, Locale locale) {
     final entries = (_data?[key] as List?) ?? const [];
@@ -104,8 +181,21 @@ class _InterestsSheetState extends State<InterestsSheet> {
               } : null,
             ),
             const SizedBox(height: 16),
-            Text('${AppStrings.get('interestCategories', locale)}: ${_names('taxonomy_detail', locale)}'),
-            Text('${AppStrings.get('interestAreas', locale)}: ${_names('governorates', locale)}'),
+            Text('${AppStrings.get('interestCategories', locale)}: ${_categoriesChanged ? _categories.values.map((e) => (locale.languageCode == 'ar' ? e['name_ar'] : e['name_en'] ?? e['name_ar']).toString()).join('، ') : _names('taxonomy_detail', locale)}'),
+            if (widget.canEdit) TextButton(onPressed: _saving ? null : () => _editSelection(true),
+              child: Text(AppStrings.get('interestEditCategories', locale))),
+            if (widget.canEdit && _categories.isNotEmpty) DropdownButtonFormField<int>(
+              value: _primary, decoration: InputDecoration(labelText: AppStrings.get('interestPrimary', locale)),
+              items: _categories.entries.map((e) => DropdownMenuItem(value: e.key,
+                child: Text((locale.languageCode == 'ar' ? e.value['name_ar'] : e.value['name_en'] ?? e.value['name_ar']).toString()))).toList(),
+              onChanged: _saving ? null : (id) => setState(() { _primary = id; _categoriesChanged = true; })),
+            Text('${AppStrings.get('interestAreas', locale)}: ${_areasChanged ? _areas.values.map((e) => (locale.languageCode == 'ar' ? e['name_ar'] : e['name_en'] ?? e['name_ar']).toString()).join('، ') : _names('governorates', locale)}'),
+            if (widget.canEdit) TextButton(onPressed: _saving ? null : () => _editSelection(false),
+              child: Text(AppStrings.get('interestEditAreas', locale))),
+            _numberField('interestMin', 'min_qty', _min, locale),
+            _numberField('interestMax', 'max_qty', _max, locale),
+            _numberField('interestCapacity', 'monthly_capacity', _capacity, locale),
+            _numberField('interestLead', 'lead_days', _lead, locale),
             if (widget.canEdit) ElevatedButton(
               onPressed: _saving ? null : _save,
               child: Text(AppStrings.get('save', locale)),

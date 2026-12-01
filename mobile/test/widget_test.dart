@@ -824,6 +824,7 @@ void _shipmentLegsSheetTests() {
     await tester.pumpAndSettle();
     expect(find.textContaining('Pumps'), findsOneWidget);
     await tester.tap(find.byType(SwitchListTile));
+    await tester.scrollUntilVisible(find.text('Save'), 180, scrollable: find.byType(Scrollable).first);
     await tester.tap(find.text('Save'));
     await tester.pumpAndSettle();
     expect(sent, {'accepting_requests': false, 'availability': 'available'});

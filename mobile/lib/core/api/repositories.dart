@@ -104,6 +104,12 @@ class InterestsRepository {
 
   Future<Map<String, dynamic>> update(int companyId, Map<String, dynamic> changes) async =>
       (await _api.patch('/companies/$companyId/interests', changes)) as Map<String, dynamic>;
+
+  Future<List<dynamic>> categories(String query) async =>
+      (await _api.get('/taxonomy/nodes?scheme=product&q=${Uri.encodeQueryComponent(query)}')) as List<dynamic>;
+
+  Future<List<dynamic>> governorates() async =>
+      (await _api.get('/geo/governorates')) as List<dynamic>;
 }
 
 class TradingRepository {
