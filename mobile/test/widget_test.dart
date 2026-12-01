@@ -601,6 +601,14 @@ void _shipmentLegsSheetTests() {
         reason: 'a revised quote must expose its version history');
 
     // Opening the versions shows both snapshots, numbered.
+    //
+    // ensureVisible first, and the reason is worth recording: the detail sheet is a
+    // 0.75-height sheet whose content is taller than the 800x600 test window, so the
+    // history button sits below the fold. `tap` on an off-screen widget warns and then
+    // taps whatever IS at that offset — the sheet never opens and the failure reads as
+    // "0 CircleAvatar", which points at the wrong thing entirely.
+    await tester.ensureVisible(find.byIcon(Icons.history));
+    await tester.pumpAndSettle();
     await tester.tap(find.byIcon(Icons.history));
     await tester.pumpAndSettle();
     expect(find.widgetWithText(CircleAvatar, '1'), findsOneWidget,

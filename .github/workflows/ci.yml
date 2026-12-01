@@ -663,6 +663,16 @@ jobs:
           grep -aE "^\s*[0-9]+:[0-9]+ .*\[E\]|Failed|Expected:|Actual:|EXCEPTION|Error:" test.log | tail -n 5 | while IFS= read -r line; do
             echo "::error title=test-tail::$(printf '%s' "$line" | tr -d '\r' | cut -c1-900)"
           done
+          # The full exception block for the first failure. Without this, annotations
+          # carry the first/last five matching lines only — a truncated "Expected:" with
+          # no finder and no widget tree, which is a diagnosis of nothing. The raw log is
+          # uploaded as an artifact, but a blocked artifact download must not be the
+          # difference between fixing a bug and guessing at one.
+          if [ $code -ne 0 ]; then
+            awk '/EXCEPTION CAUGHT BY FLUTTER TEST FRAMEWORK/{flag=1} flag' test.log | head -n 45 | cut -c1-900 | nl -ba | while IFS= read -r line; do
+              echo "::error title=test-block::$(printf '%s' "$line" | tr -d '\r')"
+            done
+          fi
           { echo '### flutter test'; echo '```'; tail -n 80 test.log; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
           exit $code
 
