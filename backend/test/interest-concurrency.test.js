@@ -20,7 +20,8 @@ test('independent PostgreSQL writers cannot both commit from one interest snapsh
   const member = db.get("SELECT company_id FROM company_members WHERE user_id = ? AND role_in_company = 'owner' LIMIT 1", [user.id]);
   const interests = require('../src/supplier_interest');
   // Guarantee that both candidate values differ from the initial state.
-  interests.saveProfile(Number(member.company_id), { monthly_capacity: null }, Number(user.id));
+  const startSnapshot = interests.getProfile(Number(member.company_id)).snapshot;
+  interests.saveProfile(Number(member.company_id), { expected_snapshot: startSnapshot, monthly_capacity: null }, Number(user.id));
   const snapshot = interests.getProfile(Number(member.company_id)).snapshot;
   const workers = [11, 22].map((amount) => fork(path.join(__dirname, 'fixtures', 'interest-racer.js'),
     [String(member.company_id), String(user.id), snapshot, String(amount)], { stdio: ['ignore', 'ignore', 'pipe', 'ipc'], env: process.env }));

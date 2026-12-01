@@ -221,9 +221,20 @@ versions with `INTERESTS_STALE` (409). The screen retains the draft and requires
 an explicit reload that discards it. Provider-coverage writes share that lock,
 because they use the same service-area table. A real PostgreSQL test releases two
 independent Node processes with one snapshot and verifies exactly one succeeds.
-The snapshot is optional for older API clients for backwards compatibility: a
-legacy client that omits it can still replace a newer selection, so this is not a
-universal lost-update guarantee. SQLite multi-process race behavior was not proven.
+Originally the snapshot was optional for older clients. The follow-up now requires
+it on every interest PUT/PATCH and on provider POST whenever governorate_ids is
+present (including an empty array). Missing tokens return 428
+`INTERESTS_PRECONDITION_REQUIRED`; stale tokens return 409 `INTERESTS_STALE`.
+Clients must first GET `/companies/:id/interests`, then send `expected_snapshot`;
+this is a breaking API change for older clients. Provider writes without geography
+remain compatible. Both paths check under the company lock. This does not assert
+coverage of arbitrary direct database writers. SQLite multiprocess behavior is not
+proven. Local SQLite follow-up: 342 passed, two skipped; CI for this change pending.
+
+**Acceptance review gap:** the web admin dispute view treats the unwrapped list as
+`d.data`, and its sole button starts review rather than showing evidence/history or
+resolving the dispute. The backend and directly opened mobile/API flows are tested,
+but this admin workflow has not been accepted; it needs repair and UI-level tests.
 
 CI run 46687127201 at `e5d3feb` passed all four jobs including Flutter analysis,
 widget tests, debug APK, SQLite, real PostgreSQL and Docker. The disposable real

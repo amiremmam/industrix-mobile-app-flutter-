@@ -27,6 +27,10 @@ const fx = {};
 const NODE = { get pumps() { return nodeByCode('PUMPS'); }, get centrifugal() { return nodeByCode('CENTRIFUGAL'); }, get cement() { return nodeByCode('CEMENT'); } };
 
 async function call(method, p, body, token) {
+  if (['PUT', 'PATCH'].includes(method) && /^\/companies\/\d+\/interests$/.test(p) && body && body.expected_snapshot === undefined) {
+    const existing = await fetch(base + p, { headers: token ? { Authorization: `Bearer ${token}` } : {} });
+    if (existing.ok) body = { ...body, expected_snapshot: (await existing.json()).data.snapshot };
+  }
   const res = await fetch(base + p, {
     method,
     headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) },
@@ -480,9 +484,31 @@ test('interests: stale concurrent edits conflict instead of replacing the newer 
   assert.deepEqual(current.json.data.governorate_ids, [fx.cairo]);
   assert.notEqual(current.json.data.snapshot, b.json.data.snapshot);
   // Service provider coverage shares the same table and invalidates the snapshot.
-  const provider = await call('POST', '/providers/me', { company_id: Number(fx.supplierCompany), capability: 'installation', governorate_ids: [] }, tok.supplier);
+  const provider = await call('POST', '/providers/me', { company_id: Number(fx.supplierCompany), capability: 'installation', governorate_ids: [], expected_snapshot: current.json.data.snapshot }, tok.supplier);
   assert.equal(provider.status, 201, JSON.stringify(provider.json));
   const sharedStale = await call('PATCH', url, { expected_snapshot: current.json.data.snapshot, governorate_ids: [fx.cairo] }, tok.supplier);
   assert.equal(sharedStale.status, 409, JSON.stringify(sharedStale.json));
   assert.equal(sharedStale.json.error.code, 'INTERESTS_STALE');
+});
+
+test('interest writes and provider coverage require a current snapshot even for legacy clients', async () => {
+  const url = `/companies/${fx.supplierCompany}/interests`;
+  const send = async (method, route, body, token) => {
+    const res = await fetch(base + route, { method, headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` }, body: JSON.stringify(body) });
+    return { status: res.status, json: await res.json() };
+  };
+  for (const method of ['PATCH', 'PUT']) {
+    const r = await send(method, url, { governorate_ids: [] }, tok.supplier);
+    assert.equal(r.status, 428, JSON.stringify(r.json));
+    assert.equal(r.json.error.code, 'INTERESTS_PRECONDITION_REQUIRED');
+  }
+  const missing = await send('POST', '/providers/me', { company_id: Number(fx.supplierCompany), capability: 'installation', governorate_ids: [] }, tok.supplier);
+  assert.equal(missing.status, 428, JSON.stringify(missing.json));
+  const read = await call('GET', url, undefined, tok.supplier);
+  const version = read.json.data.snapshot;
+  const provider = await send('POST', '/providers/me', { company_id: Number(fx.supplierCompany), capability: 'installation', governorate_ids: [fx.cairo], expected_snapshot: version }, tok.supplier);
+  assert.equal(provider.status, 201, JSON.stringify(provider.json));
+  const stale = await send('POST', '/providers/me', { company_id: Number(fx.supplierCompany), capability: 'installation', governorate_ids: [], expected_snapshot: version }, tok.supplier);
+  assert.equal(stale.status, 409, JSON.stringify(stale.json));
+  assert.equal(stale.json.error.code, 'INTERESTS_STALE');
 });

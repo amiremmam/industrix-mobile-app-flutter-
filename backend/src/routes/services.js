@@ -13,6 +13,7 @@ const { validate } = require('../validation');
 const { get, query, run, transaction } = require('../db');
 const { badRequest, notFound, forbidden } = require('../errors');
 const services = require('../services');
+const interests = require('../supplier_interest');
 const { audit } = require('../audit');
 
 const router = express.Router();
@@ -67,6 +68,7 @@ const capabilitySchema = z.object({
   certifications: z.string().max(2000).optional(),
   notes: z.string().max(2000).optional(),
   governorate_ids: z.array(z.number().int().positive()).max(40).optional(),
+  expected_snapshot: z.string().regex(/^[0-9a-f]{64}$/).optional(),
 });
 router.post('/providers/me', authRequired, validate(capabilitySchema), (req, res, next) => {
   try {
@@ -80,8 +82,9 @@ router.post('/providers/me', authRequired, validate(capabilitySchema), (req, res
     const profile = transaction(() => {
       // Serialize with interest edits, which share the same service-area rows.
       if (!run('UPDATE companies SET id = id WHERE id = ? AND deleted_at IS NULL', [target]).changes) throw notFound('Company');
+      if (d.governorate_ids !== undefined) interests.assertSnapshot(target, d.expected_snapshot);
       const result = services.declareCapability(req.user.id, target, d, req.ip);
-      if (d.governorate_ids) {
+      if (d.governorate_ids !== undefined) {
         run('DELETE FROM company_service_areas WHERE company_id = ?', [target]);
         for (const g of d.governorate_ids) {
           run('INSERT INTO company_service_areas (company_id, governorate_id) VALUES (?,?)', [target, g]);

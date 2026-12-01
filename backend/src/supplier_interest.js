@@ -110,6 +110,17 @@ function completeness({ profile, taxonomy, areas }) {
   return { missing, usable: taxonomy.length > 0 && areas.length > 0 };
 }
 
+/** Call under the company lock. All writers must prove they edited this version. */
+function assertSnapshot(companyId, expected) {
+  if (expected == null) {
+    throw new ApiError(428, 'INTERESTS_PRECONDITION_REQUIRED', 'Read the interest profile and provide expected_snapshot before saving');
+  }
+  if (typeof expected !== 'string' || !/^[0-9a-f]{64}$/.test(expected)) throw badRequest('Invalid expected_snapshot');
+  if (expected !== getProfile(companyId).snapshot) {
+    throw new ApiError(409, 'INTERESTS_STALE', 'Interest profile changed; reload and review before saving');
+  }
+}
+
 /** Create or replace the profile. Taxonomy, geography and opt-outs are replaced
  *  wholesale in the same transaction as the scalar fields. */
 function saveProfile(companyId, d, actorUserId, reqIp) {
@@ -118,9 +129,7 @@ function saveProfile(companyId, d, actorUserId, reqIp) {
   }
   return transaction(() => {
     if (!run('UPDATE companies SET id = id WHERE id = ? AND deleted_at IS NULL', [companyId]).changes) throw notFound('Company');
-    if (d.expected_snapshot !== undefined && d.expected_snapshot !== getProfile(companyId).snapshot) {
-      throw new ApiError(409, 'INTERESTS_STALE', 'Interest profile changed; reload and review before saving');
-    }
+    assertSnapshot(companyId, d.expected_snapshot);
     const before = get('SELECT * FROM supplier_interest_profiles WHERE company_id = ?', [companyId]);
     const effectiveMin = d.min_qty !== undefined ? d.min_qty : before?.min_qty;
     const effectiveMax = d.max_qty !== undefined ? d.max_qty : before?.max_qty;
@@ -250,5 +259,5 @@ function matchingCandidates() {
 
 module.exports = {
   AVAILABILITY, assertCompanyOwner, assertCompanyMember,
-  getProfile, saveProfile, completeness, matchingCandidates, emptyProfile,
+  getProfile, saveProfile, assertSnapshot, completeness, matchingCandidates, emptyProfile,
 };

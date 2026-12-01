@@ -33,6 +33,17 @@ let server; let base; let db; let flags; let seq = 0;
 const A = {};
 
 async function call(method, p, body, token) {
+  if (method === 'POST' && p === '/providers/me' && body && body.governorate_ids !== undefined && body.expected_snapshot === undefined) {
+    const me = await fetch(base + '/me', { headers: { Authorization: `Bearer ${token}` } });
+    if (me.ok) {
+      const info = (await me.json()).data;
+      const companyId = body.company_id ?? info.companies.find((c) => c.role_in_company === 'owner')?.id;
+      if (companyId) {
+        const r = await fetch(`${base}/companies/${companyId}/interests`, { headers: { Authorization: `Bearer ${token}` } });
+        if (r.ok) body = { ...body, expected_snapshot: (await r.json()).data.snapshot };
+      }
+    }
+  }
   const res = await fetch(base + p, {
     method,
     headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) },

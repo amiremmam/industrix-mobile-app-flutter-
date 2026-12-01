@@ -4,7 +4,9 @@
 > `arena/0ea29feb-industrix-mobile-app-flutter`. CI run `46687127201` at
 > `e5d3feb` passed all four jobs, including the real Flutter-widget-to-disposable-
 > backend product, rating and dispute journeys. See `docs/phases/06-scope.md` for current
-> evidence, limitations, and remaining acceptance work. Older counts and claims
+> evidence, limitations, and remaining acceptance work. Mandatory snapshot follow-up
+> locally passed SQLite 342/342 runnable tests (2 skipped); CI is pending. The web
+> admin dispute workflow remains an acceptance gap. Older counts and claims
 > below are historical, not the present branch state.
 
 **Last updated:** 2026-11-27 (Phase 5 — conversations; CI of record `46559367244` at `a958f6c`, 4/4)

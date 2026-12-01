@@ -46,6 +46,10 @@ const tok = {};
 const fx = {};
 
 async function call(method, p, body, token) {
+  if (['PUT', 'PATCH'].includes(method) && /^\/companies\/\d+\/interests$/.test(p) && body && body.expected_snapshot === undefined) {
+    const existing = await fetch(base + p, { headers: token ? { Authorization: `Bearer ${token}` } : {} });
+    if (existing.ok) body = { ...body, expected_snapshot: (await existing.json()).data.snapshot };
+  }
   const res = await fetch(base + p, {
     method,
     headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) },
