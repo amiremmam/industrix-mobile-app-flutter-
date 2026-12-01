@@ -107,8 +107,33 @@ establish multi-process SQLite behavior. The current local SQLite suite passed
 338 tests with one PostgreSQL-only skip. The test:pg run passed 224 with one
 SQLite-only skip; some older files in that command still force SQLite.
 
-**Evidence access gap:** file reads currently allow the uploader, super-admin,
-and members of a linked company, but dispute evidence attachment does not itself
-link the file to the opening company. Consequently another member who can view
-the dispute may be unable to read its file. The counterparty is intentionally
-not granted access to the other side's dispute. This gap is not fixed yet.
+**Historical evidence access gap:** addressed in the follow-up below; the counterparty
+is intentionally not granted access to the other side's dispute.
+
+## Dispute evidence and product moderation follow-up
+
+File authorization now follows an attached dispute's opening-company membership
+at read time, including existing evidence; revoked membership loses future access.
+The uploader and super-admin retain access, while the other order party and an
+outsider are denied. Both metadata/signed URL and local byte-content routes use the
+same check. A previously issued storage signed URL remains usable until its normal
+expiry; revocation cannot recall an already issued URL.
+
+A moderator holding **both** `content.moderate` and `products.review` may use
+`POST /admin/reports/:id/archive-product` with a required resolution while the
+moderation flag is enabled. The report is locked, the established product-review
+archive lifecycle records a revision, and the report resolves in the same database
+transaction. This is terminal archive, not reversible rating hide/restore. Public
+catalog detail and searches no longer return inactive products, and archived
+products' variants/relations are not public. Existing supplier-private records
+remain visible to their owners. Moderators still have no mobile queue UI; these
+operations are available through the API only.
+
+Flutter CI run 46650882781 at `79c85d6` passed analysis, widget tests (including
+the product-report dialog), and debug APK, as well as the other three jobs. The
+current follow-up has no Flutter UI change apart from regenerating the API path
+registry; a new CI run is required for this commit. Focused SQLite tests passed
+for moderation, disputes and product review; full SQLite before the final visibility
+follow-up reported 340 passed and one PostgreSQL-only skip. Focused real PostgreSQL
+reported 32 passed and one SQLite-only skip. These are not a claim that the entire
+Phase 6 UI or moderation workflow has been end-to-end tested.

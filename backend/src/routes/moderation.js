@@ -99,6 +99,14 @@ router.patch('/admin/reports/:id', authRequired, moderate, validate(resolveSchem
   } catch (e) { next(e); }
 });
 
+// Product archive retains the separate editorial authority as well as moderation.
+router.post('/admin/reports/:id/archive-product', authRequired, moderate, requirePermission('products.review'),
+  validate(z.object({ resolution: z.string().min(3).max(1000) })), (req, res, next) => {
+    try {
+      res.json({ data: moderation.archiveReportedProduct(req.user.id, req.params.id, req.validated.resolution, req.ip) });
+    } catch (e) { next(e); }
+  });
+
 // ── Signals ──────────────────────────────────────────────────────────────────
 router.get('/admin/integrity/companies/:id', authRequired, moderate, (req, res, next) => {
   try {

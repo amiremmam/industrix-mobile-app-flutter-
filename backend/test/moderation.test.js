@@ -501,3 +501,38 @@ test('moderation: independent PostgreSQL processes serialize simultaneous hide d
     workers.forEach((worker) => { if (worker.connected) worker.kill(); });
   }
 });
+
+test('product report: archive requires both capabilities and atomically resolves the report', async () => {
+  const staff = await newModerator();
+  const taxonomy = db.get('SELECT id FROM taxonomy_nodes LIMIT 1');
+  const id = Number(db.run("INSERT INTO products (sku, name_ar, taxonomy_node_id, status, review_status) VALUES (?, ?, ?, 'active', 'approved')", [`report-archive-${Date.now()}`, 'Reported product', taxonomy.id]).id);
+  const file = await call('POST', '/reports', { target_kind: 'product', target_id: id, reason: 'Misleading product' }, A.outsider.token);
+  assert.equal(file.status, 201, JSON.stringify(file.json));
+  const reportId = file.json.data.id;
+  const endpoint = `/admin/reports/${reportId}/archive-product`;
+  assert.equal((await call('POST', endpoint, { resolution: 'Misleading product' }, A.outsider.token)).status, 403);
+  const role = db.get("SELECT id FROM roles WHERE key = 'staff'").id;
+  const permission = db.get("SELECT id FROM permissions WHERE key = 'products.review'").id;
+  db.run('DELETE FROM role_permissions WHERE role_id = ? AND permission_id = ?', [role, permission]);
+  try { assert.equal((await call('POST', endpoint, { resolution: 'Misleading product' }, staff.token)).status, 403); }
+  finally { db.run('INSERT INTO role_permissions (role_id, permission_id) VALUES (?, ?)', [role, permission]); }
+  await enableModeration(false);
+  assert.equal((await call('POST', endpoint, { resolution: 'Misleading product' }, staff.token)).status, 403);
+  await enableModeration(true);
+  assert.equal((await call('POST', endpoint, { resolution: 'https://invalid.example' }, staff.token)).status, 400);
+  assert.equal(db.get('SELECT status FROM reports WHERE id = ?', [reportId]).status, 'open');
+  assert.equal(db.get('SELECT status FROM products WHERE id = ?', [id]).status, 'active');
+  const archived = await call('POST', endpoint, { resolution: 'Misleading product' }, staff.token);
+  assert.equal(archived.status, 200, JSON.stringify(archived.json));
+  assert.equal(db.get('SELECT status FROM reports WHERE id = ?', [reportId]).status, 'resolved');
+  const product = db.get('SELECT status, review_status FROM products WHERE id = ?', [id]);
+  assert.equal(product.status, 'inactive');
+  assert.equal(product.review_status, 'archived');
+  assert.equal(Number(db.get("SELECT COUNT(*) c FROM product_revisions WHERE product_id = ? AND change_kind = 'archived'", [id]).c), 1);
+  assert.equal((await call('POST', endpoint, { resolution: 'again' }, staff.token)).status, 409);
+  for (const suffix of ['', '/variants', '/relations']) {
+    assert.equal((await call('GET', `/products/${id}${suffix}`, null, A.outsider.token)).status, 404);
+  }
+  const search = await call('GET', `/products?status=inactive&q=Reported%20product`, null, A.outsider.token);
+  assert.ok(!search.json.data.some((item) => Number(item.id) === id));
+});

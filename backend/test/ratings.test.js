@@ -413,3 +413,29 @@ test('dispute: reports.view staff capability does not grant adjudication', async
     db.run('DELETE FROM user_roles WHERE user_id = ? AND role_id = ?', [user.id, staff.id]);
   }
 });
+
+test('dispute evidence files are readable by opening-company members and admins only', async () => {
+  const member = await newActor('factory', 'factory');
+  const memberId = db.get('SELECT id FROM users WHERE email = ?', [member.email]).id;
+  db.run('INSERT INTO company_members (company_id, user_id, role_in_company) VALUES (?, ?, ?)', [A.buyer.companyId, memberId, 'member']);
+  const form = new FormData();
+  form.append('file', new Blob([Buffer.from('%PDF-1.4 private evidence')], { type: 'application/pdf' }), 'evidence.pdf');
+  const upload = await fetch(`${base}/files`, { method: 'POST', headers: { Authorization: `Bearer ${A.buyer.token}` }, body: form });
+  const fileId = (await upload.json()).data.id;
+  const check = async (token, suffix = '') => (await fetch(`${base}/files/${fileId}${suffix}`, { headers: { Authorization: `Bearer ${token}` } })).status;
+  assert.equal(await check(member.token), 403, 'no access before attachment');
+  const orderId = await orderAt('shipped');
+  const dispute = await call('POST', `/orders/${orderId}/disputes`, { reason: 'Evidence access' }, A.buyer.token);
+  const attached = await call('POST', `/disputes/${dispute.json.data.id}/evidence`, { kind: 'file', file_id: fileId }, A.buyer.token);
+  assert.equal(attached.status, 201, JSON.stringify(attached.json));
+  for (const token of [A.buyer.token, member.token, A.admin.token]) {
+    assert.equal(await check(token), 200);
+    assert.equal(await check(token, '/content'), 200);
+  }
+  for (const token of [A.supplier.token, A.outsider.token]) {
+    assert.equal(await check(token), 403);
+    assert.equal(await check(token, '/content'), 403);
+  }
+  db.run('DELETE FROM company_members WHERE company_id = ? AND user_id = ?', [A.buyer.companyId, memberId]);
+  assert.equal(await check(member.token), 403, 'revoked membership removes access');
+});

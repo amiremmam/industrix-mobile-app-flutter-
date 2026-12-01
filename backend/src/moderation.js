@@ -262,6 +262,24 @@ function resolveReport(actorUserId, reportId, { status, resolution } = {}, ip) {
   });
 }
 
+// Archive through the established product-review lifecycle, never by impersonating
+// a rating decision. Caller must hold both capabilities; the route enforces them.
+function archiveReportedProduct(actorUserId, reportId, resolution, ip) {
+  assertEnabled();
+  const note = assertSafeText(resolution, 'resolution', { max: 1000 });
+  return transaction(() => {
+    if (!run('UPDATE reports SET id = id WHERE id = ?', [Number(reportId)]).changes) throw notFound('Report');
+    const report = get('SELECT * FROM reports WHERE id = ?', [Number(reportId)]);
+    if (report.target_kind !== 'product') throw badRequest('Report target must be a product');
+    if (!['open', 'under_review'].includes(report.status)) throw conflict('Report is already final');
+    // Serialize against other report-driven archives before reading product state.
+    if (!run('UPDATE products SET id = id WHERE id = ? AND deleted_at IS NULL', [Number(report.target_id)]).changes) throw notFound('Product');
+    const product = require('./master_products').archiveProduct(Number(report.target_id), actorUserId);
+    const resolved = resolveReport(actorUserId, reportId, { status: 'resolved', resolution: note }, ip);
+    return { report: resolved, product };
+  });
+}
+
 // ── Signals: the numbers an operator should have been able to see already ────
 
 /**
@@ -364,6 +382,6 @@ module.exports = {
   TARGET_KINDS, ACTIONS, REPORT_STATUSES, REPORT_TRANSITIONS, REPORT_TARGET_KINDS,
   moderationEnabled, assertEnabled,
   assertSafeText, latestAction, isHidden, hiddenRatingIds,
-  decide, historyFor, fileReport, reportQueue, getReport, resolveReport,
+  decide, historyFor, fileReport, reportQueue, getReport, resolveReport, archiveReportedProduct,
   ratingSignals, accountSignals,
 };

@@ -255,8 +255,9 @@ function reviewProduct(productId, decision, note, actorUserId) {
 
 function archiveProduct(productId, actorUserId) {
   return transaction(() => {
+    // Serialize the catalog and report-driven archive paths on the same row.
+    if (!run('UPDATE products SET id = id WHERE id = ? AND deleted_at IS NULL', [productId]).changes) throw notFound('Product');
     const p = get('SELECT * FROM products WHERE id = ? AND deleted_at IS NULL', [productId]);
-    if (!p) throw notFound('Product');
     assertReviewTransition(p.review_status, 'archived');
     run(`UPDATE products SET review_status = 'archived', status = 'inactive', updated_at = CURRENT_TIMESTAMP WHERE id = ?`,
       [productId]);
@@ -289,7 +290,7 @@ function relationsFor(productId) {
   return query(
     `SELECT pr.id, pr.relation, pr.related_product_id, p.name_ar, p.name_en, p.sku, p.review_status
        FROM product_relations pr JOIN products p ON p.id = pr.related_product_id
-      WHERE pr.product_id = ? AND p.deleted_at IS NULL
+      WHERE pr.product_id = ? AND p.deleted_at IS NULL AND p.review_status <> 'archived'
       ORDER BY pr.relation, p.name_ar`,
     [productId],
   );

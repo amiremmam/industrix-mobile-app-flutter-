@@ -231,6 +231,14 @@ function canReadFile(user, row) {
   if (row.owner_user_id === user.id) return true;
   const roles = query('SELECT r.key FROM roles r JOIN user_roles ur ON ur.role_id = r.id WHERE ur.user_id = ?', [user.id]).map((r) => r.key);
   if (roles.includes('super_admin')) return true;
+  // Evidence inherits exactly the dispute's opening-company visibility. Resolve
+  // membership at read time so removal revokes access, and don't link the file to
+  // the order (which would also expose it to the counterparty).
+  if (get(`SELECT 1 AS x FROM dispute_evidence e
+           JOIN disputes d ON d.id = e.dispute_id
+           JOIN company_members cm ON cm.company_id = d.opened_by_company_id
+           WHERE e.file_id = ? AND e.kind = 'file' AND cm.user_id = ? LIMIT 1`,
+    [row.id, user.id])) return true;
   const companyLinks = query(
     `SELECT fl.entity_kind FROM file_links fl WHERE fl.file_id = ? AND fl.entity_kind = 'company'`, [row.id]);
   for (const link of companyLinks) {

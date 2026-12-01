@@ -26,6 +26,7 @@ class ApiRoutes {
     '/admin/products/review-queue',
     '/admin/reports',
     '/admin/reports/:id',
+    '/admin/reports/:id/archive-product',
     '/admin/reports/geo',
     '/admin/reports/sectors',
     '/admin/stats',
@@ -154,6 +155,6 @@ class ApiRoutes {
   ];
 
   /// Every METHOD path pair, which is the granularity the server registers at.
-  static const int methodRegistrations = 165;
-  static const int distinctPaths = 141;
+  static const int methodRegistrations = 166;
+  static const int distinctPaths = 142;
 }

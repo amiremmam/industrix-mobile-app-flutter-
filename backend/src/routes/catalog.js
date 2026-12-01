@@ -89,7 +89,7 @@ router.get('/products', authOptional, (req, res, next) => {
     const { rows, total } = searchProducts({
       q: req.query.q, taxonomyNodeId: req.query.taxonomy_node_id ? Number(req.query.taxonomy_node_id) : undefined,
       brandId: req.query.brand_id ? Number(req.query.brand_id) : undefined,
-      status: req.query.status || 'active', page: p.page || 1, limit: p.limit,
+      status: 'active', page: p.page || 1, limit: p.limit,
       afterId: p.afterId,
     });
     const data = rows.map((r) => disclosure.publicProduct(r));
@@ -105,7 +105,7 @@ router.get('/products', authOptional, (req, res, next) => {
 });
 router.get('/products/:id', (req, res, next) => {
   try {
-    const p = get(`SELECT p.*, b.name AS brand_name FROM products p LEFT JOIN brands b ON b.id=p.brand_id WHERE p.id=? AND p.deleted_at IS NULL`, [req.params.id]);
+    const p = get(`SELECT p.*, b.name AS brand_name FROM products p LEFT JOIN brands b ON b.id=p.brand_id WHERE p.id=? AND p.deleted_at IS NULL AND p.status = 'active'`, [req.params.id]);
     if (!p) throw notFound('Product');
     const attrs = query(`SELECT pav.*, ad.key, ad.label_ar, ad.label_en, ad.data_type FROM product_attribute_values pav
       JOIN attribute_definitions ad ON ad.id=pav.attribute_id WHERE pav.product_id=? ORDER BY ad.sort_order`, [p.id]);
@@ -204,6 +204,7 @@ router.get('/products/:id/revisions', authRequired, requirePermission('products.
 // ── Variants ────────────────────────────────────────────────────────────────
 router.get('/products/:id/variants', (req, res, next) => {
   try {
+    if (!get("SELECT id FROM products WHERE id = ? AND deleted_at IS NULL AND review_status <> 'archived'", [req.params.id])) throw notFound('Product');
     res.json({ data: query('SELECT * FROM product_variants WHERE product_id = ? ORDER BY sort_order, id', [req.params.id]) });
   } catch (e) { next(e); }
 });
@@ -225,6 +226,7 @@ router.post('/products/:id/variants', authRequired, requirePermission('products.
 // ── Relations (compatible / alternative / superseded / accessory) ───────────
 router.get('/products/:id/relations', (req, res, next) => {
   try {
+    if (!get("SELECT id FROM products WHERE id = ? AND deleted_at IS NULL AND review_status <> 'archived'", [req.params.id])) throw notFound('Product');
     res.json({ data: masterProducts.relationsFor(req.params.id) });
   } catch (e) { next(e); }
 });
