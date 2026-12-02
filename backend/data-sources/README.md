@@ -47,3 +47,8 @@ DB, rerun, source metadata, conflict/remote refusal and real HTTP catalog list a
 detail; it does not verify upstream stock, contractual rights, or every product's
 plant of manufacture. Mobile catalog pages forward/back and searches by code; the
 widget test uses a mocked API, not a physical device.
+
+CI run 46807166974 on `fdb0dfd` passed all four jobs, including the Flutter
+pagination widget test, local-SQLite import/API tests and the separate PostgreSQL
+suite. The importer itself is intentionally SQLite-only; passing the PostgreSQL
+suite does not mean this dataset was imported to PostgreSQL.
