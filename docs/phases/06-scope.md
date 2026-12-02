@@ -242,8 +242,10 @@ external signed links do not receive the bearer token. Failed decisions retain t
 reason. Existing unpaginated API consumers keep the former response shape and limit.
 Node UI-handler tests exercise the actual view code using a simulated DOM/API, and
 HTTP tests cover pagination, filtering and authorization; this is not a real browser
-or physical-device test. Full local SQLite: 348 passed, two PostgreSQL-only skipped;
-CI on this change is pending. Phase 6 acceptance remains a broader review.
+or physical-device test. Full local SQLite: 348 passed, two PostgreSQL-only skipped.
+CI run 46801745431 at `b7657ff` passed all four jobs including real PostgreSQL 16,
+Flutter tests/live backend/APK, SQLite/parity and Docker. Phase 6 acceptance remains
+a broader review.
 
 CI run 46687127201 at `e5d3feb` passed all four jobs including Flutter analysis,
 widget tests, debug APK, SQLite, real PostgreSQL and Docker. The disposable real

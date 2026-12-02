@@ -8,7 +8,7 @@
 > passed SQLite 342/342 runnable tests (2 skipped); CI `46730663670` at `e387397`
 > passed all four jobs, including real PostgreSQL and Flutter. The web admin
 > dispute workflow has since been repaired and covered by simulated-DOM and HTTP
-> tests; its new CI run is pending. Older counts and claims
+> tests; CI `46801745431` at `b7657ff` passed all four jobs. Older counts and claims
 > below are historical, not the present branch state.
 
 **Last updated:** 2026-11-27 (Phase 5 — conversations; CI of record `46559367244` at `a958f6c`, 4/4)
