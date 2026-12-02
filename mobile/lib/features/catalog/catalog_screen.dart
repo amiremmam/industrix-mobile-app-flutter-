@@ -17,6 +17,8 @@ class _CatalogScreenState extends State<CatalogScreen> {
   late final CatalogRepository _repo = CatalogRepository(widget.api ?? ApiClient());
   Future<Paged>? _future;
   final _search = TextEditingController();
+  String _query = '';
+  int _page = 1;
 
   @override
   void initState() {
@@ -26,9 +28,16 @@ class _CatalogScreenState extends State<CatalogScreen> {
 
   // Start the request first, then hand the Future to the builder: a setState
   // callback must never return a Future (Flutter asserts on async closures).
-  void _load([String? q]) {
-    final future = _repo.products(q: q);
-    setState(() { _future = future; });
+  void _load([String? q, int page = 1]) {
+    final query = (q ?? '').trim();
+    final future = _repo.products(q: query, page: page);
+    setState(() { _query = query; _page = page; _future = future; });
+  }
+
+  @override
+  void dispose() {
+    _search.dispose();
+    super.dispose();
   }
 
   @override
@@ -67,29 +76,26 @@ class _CatalogScreenState extends State<CatalogScreen> {
                       Text(AppStrings.get('offline', locale), textAlign: TextAlign.center),
                       const SizedBox(height: 12),
                       ElevatedButton(
-                        onPressed: () => _load(_search.text),
+                        onPressed: () => _load(_query, _page),
                         child: Text(AppStrings.get('retry', locale)),
                       ),
                     ]),
                   ),
                 );
               }
-              final paged = snap.data;
-              final items = paged?.items ?? const [];
-              if (items.isEmpty) {
-                return Center(child: Text(AppStrings.get('noResults', locale)));
-              }
+              final paged = snap.data!;
+              final items = paged.items;
               return Column(children: [
                 Padding(
                   padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
                   child: Align(
                     alignment: AlignmentDirectional.centerStart,
-                    child: Text('${paged!.total} ${AppStrings.get('productsCount', locale)}',
+                    child: Text('${paged.total} ${AppStrings.get('productsCount', locale)}',
                         style: Theme.of(context).textTheme.bodySmall),
                   ),
                 ),
                 Expanded(
-                  child: ListView.builder(
+                  child: items.isEmpty ? Center(child: Text(AppStrings.get('noResults', locale))) : ListView.builder(
                     itemCount: items.length,
                     itemBuilder: (context, i) {
                       final p = items[i] as Map<String, dynamic>;
@@ -106,6 +112,14 @@ class _CatalogScreenState extends State<CatalogScreen> {
                     },
                   ),
                 ),
+                if (paged.limit > 0 && (paged.total > paged.limit || paged.page > 1))
+                  Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+                    TextButton(onPressed: paged.page > 1 ? () => _load(_query, paged.page - 1) : null,
+                      child: Text(AppStrings.get('previousPage', locale))),
+                    Text('${paged.page} / ${(paged.total / paged.limit).ceil()}'),
+                    TextButton(onPressed: paged.page * paged.limit < paged.total ? () => _load(_query, paged.page + 1) : null,
+                      child: Text(AppStrings.get('nextPage', locale))),
+                  ]),
               ]);
             },
           ),
