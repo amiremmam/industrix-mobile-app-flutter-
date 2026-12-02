@@ -11,7 +11,7 @@ const state = {
   refresh: localStorage.getItem('ix_admin_refresh') || null,
   view: 'dashboard', page: 1,
 };
-async function api(method, path, body) {
+async function api(method, path, body, envelope = false) {
   const res = await fetch(API + path, {
     method, headers: { 'Content-Type': 'application/json', ...(state.token ? { Authorization: `Bearer ${state.token}` } : {}) },
     body: body ? JSON.stringify(body) : undefined,
@@ -23,12 +23,12 @@ async function api(method, path, body) {
     if (r.ok && j.data) {
       state.token = j.data.accessToken; state.refresh = j.data.refreshToken;
       localStorage.setItem('ix_admin_token', state.token); localStorage.setItem('ix_admin_refresh', state.refresh);
-      return api(method, path, body);
+      return api(method, path, body, envelope);
     }
     logout();
   }
   if (!res.ok) throw new Error((json.error && json.error.message) || `HTTP ${res.status}`);
-  return json.data;
+  return envelope ? json : json.data;
 }
 function toast(msg, isErr) {
   const el = document.createElement('div');
@@ -334,33 +334,100 @@ async function vDisclosure(v) {
     </div>`;
 }
 
-// ── Disputes (Phase 10) ────────────────────────────────────────────────────
-// The operator's queue. A dispute is opened by a party to an order, carries its own
-// evidence list, and every status change is an audited event — so this screen shows
-// the history rather than only the current state, because "who moved this" is the
-// question an operator actually asks.
+// Dispute queue and adjudication. The server is authoritative for access and
+// transitions; the UI also avoids presenting decision controls to other roles.
 async function vDisputes(v) {
-  const d = await api('GET', '/admin/disputes');
-  const rows = (d.data || []).map((x) => `<tr>
-      <td>#${x.id}</td>
-      <td>#${x.order_id}</td>
-      <td>${esc(x.reason)}</td>
-      <td><span class="badge">${esc(x.status)}</span></td>
-      <td class="muted">${esc((x.created_at || '').slice(0, 16))}</td>
-      <td>${['open', 'under_review'].includes(x.status)
-        ? `<button class="btn sm" data-dispute="${x.id}">فتح للمراجعة</button>` : '<span class="muted">مغلق</span>'}</td>
-    </tr>`).join('');
+  const status = state.disputeStatus || '';
+  const q = new URLSearchParams({ page: String(state.page), limit: '20' });
+  if (status) q.set('status', status);
+  const d = await api('GET', `/admin/disputes?${q}`, undefined, true);
+  const rows = d.data.map((x) => `<tr>
+    <td>#${Number(x.id)}</td><td>#${Number(x.order_id)}</td>
+    <td>${esc(x.reason)}</td><td>${badge(x.status)}</td>
+    <td>${esc(String(x.created_at || '').slice(0, 16))}</td>
+    <td><button class="btn btn-ghost btn-sm" data-dispute="${Number(x.id)}">التفاصيل</button></td></tr>`).join('');
   v.innerHTML = `<div class="card"><h3>النزاعات</h3>
-      <table><thead><tr><th>#</th><th>الأوردر</th><th>السبب</th><th>الحالة</th><th>التاريخ</th><th></th></tr></thead>
-      <tbody>${rows || '<tr><td colspan="6" class="muted">لا توجد نزاعات مفتوحة</td></tr>'}</tbody></table>
-      <p class="muted" style="margin-top:10px">كل تغيير حالة يُسجَّل كحدث في سجل النزاع، ولا يمكن إعادة فتح نزاع مُغلق.</p>
-    </div>`;
+    <label>الحالة <select id="disputeFilter">
+      ${[['','الكل'],['open','مفتوح'],['under_review','قيد المراجعة'],['resolved','تم الحل'],['rejected','مرفوض']].map(([key,label]) => `<option value="${key}" ${key === status ? 'selected' : ''}>${label}</option>`).join('')}
+    </select></label>
+    <table><thead><tr><th>#</th><th>الطلب</th><th>السبب</th><th>الحالة</th><th>التاريخ</th><th></th></tr></thead>
+    <tbody>${rows || '<tr><td colspan="6">لا توجد نزاعات</td></tr>'}</tbody></table>${pager(Number(d.total))}
+    <p class="muted">القرارات النهائية لا يمكن التراجع عنها. مراجعة النزاعات وحسمها للإدارة فقط.</p></div>`;
+  v.querySelector('#disputeFilter').addEventListener('change', (e) => { state.disputeStatus = e.target.value; state.page = 1; render(); });
+  bindPager();
   v.querySelectorAll('[data-dispute]').forEach((b) => b.addEventListener('click', async () => {
-    try {
-      await api('PATCH', `/disputes/${b.dataset.dispute}/status`, { status: 'under_review' });
-      await vDisputes(v);
-    } catch (e) { alert(e.message); }
+    try { await vDisputeDetail(v, Number(b.dataset.dispute)); } catch (e) { toast(e.message, true); }
   }));
+}
+
+async function vDisputeDetail(v, id) {
+  const d = await api('GET', `/disputes/${id}`);
+  const canDecide = (state.user?.roles || []).includes('super_admin');
+  const active = ['open', 'under_review'].includes(d.status);
+  const evidence = (d.evidence || []).map((e) => `<li>
+    <strong>${e.kind === 'file' ? 'ملف' : 'ملاحظة'}</strong> — المستخدم #${Number(e.added_by_user_id)}
+    <span class="muted">${esc(e.created_at || '')}</span>
+    ${e.note ? `<p>${esc(e.note)}</p>` : ''}
+    ${e.kind === 'file' && Number.isSafeInteger(Number(e.file_id)) && Number(e.file_id) > 0 ? `<button class="btn btn-ghost btn-sm" data-evidence-file="${Number(e.file_id)}">تنزيل الملف #${Number(e.file_id)}</button>` : ''}</li>`).join('');
+  const history = (d.history || []).map((h) => `<li>${esc(h.from_status || '—')} ← ${esc(h.to_status)} — المستخدم #${Number(h.actor_user_id)}
+    <span class="muted">${esc(h.created_at || '')}</span>${h.note ? ` — ${esc(h.note)}` : ''}</li>`).join('');
+  v.innerHTML = `<button class="btn btn-ghost btn-sm" id="disputeBack">رجوع للقائمة</button>
+    <div class="card"><h3>النزاع #${Number(d.id)} — الطلب #${Number(d.order_id)}</h3>
+    <p><strong>الحالة:</strong> ${badge(d.status)}</p><p><strong>السبب:</strong> ${esc(d.reason)}</p>
+    <p><strong>التفاصيل:</strong> ${esc(d.details || '—')}</p><p><strong>القرار:</strong> ${esc(d.resolution || '—')}</p>
+    <h4>الأدلة</h4><ul>${evidence || '<li>لا توجد أدلة</li>'}</ul>
+    <h4>سجل الحالات</h4><ol>${history || '<li>لا يوجد سجل</li>'}</ol>
+    ${canDecide && active ? `<div class="field"><label for="disputeResolution">سبب القرار (مطلوب للحسم أو الرفض)</label>
+      <textarea id="disputeResolution" maxlength="5000"></textarea></div>
+      ${d.status === 'open' ? '<button class="btn btn-ghost btn-sm" data-dispute-action="under_review">بدء المراجعة</button>' : ''}
+      <button class="btn btn-primary btn-sm" data-dispute-action="resolved">حسم النزاع</button>
+      <button class="btn btn-ghost btn-sm" data-dispute-action="rejected">رفض النزاع</button>` : '<p class="muted">لا توجد إجراءات متاحة.</p>'}</div>`;
+  v.querySelector('#disputeBack').addEventListener('click', () => vDisputes(v).catch((e) => toast(e.message, true)));
+  v.querySelectorAll('[data-evidence-file]').forEach((b) => b.addEventListener('click', async () => {
+    b.disabled = true;
+    try { await downloadDisputeEvidence(Number(b.dataset.evidenceFile)); } catch (e) { toast(e.message, true); } finally { b.disabled = false; }
+  }));
+  v.querySelectorAll('[data-dispute-action]').forEach((b) => b.addEventListener('click', async () => {
+    const action = b.dataset.disputeAction;
+    const resolution = v.querySelector('#disputeResolution').value.trim();
+    if (action !== 'under_review' && !resolution) { toast('يرجى إدخال سبب القرار.', true); return; }
+    if (action !== 'under_review' && !confirm('هذا القرار نهائي ولا يمكن التراجع عنه. هل تريد المتابعة؟')) return;
+    const buttons = v.querySelectorAll('[data-dispute-action]');
+    buttons.forEach((button) => { button.disabled = true; });
+    try {
+      await api('PATCH', `/disputes/${id}/status`, { status: action, ...(resolution ? { resolution } : {}) });
+      toast('تم تحديث النزاع');
+      await vDisputeDetail(v, id);
+    } catch (e) {
+      toast(e.message, true);
+      // Keep the entered reason intact on failure, including a concurrent decision.
+      buttons.forEach((button) => { button.disabled = false; });
+    }
+  }));
+}
+
+async function downloadDisputeEvidence(id) {
+  // Metadata checks authorization and refreshes the session when needed. Never put
+  // bearer tokens in links or send them to the storage provider.
+  const file = await api('GET', `/files/${id}`);
+  const url = new URL(file.url, window.location.origin);
+  if (url.origin === window.location.origin) {
+    // The local driver requires an authenticated API request, not its returned
+    // storage-key URL (which is not a file id).
+    let res = await fetch(`${API}/files/${id}/content`, { headers: { Authorization: `Bearer ${state.token}` } });
+    if (res.status === 401 && state.refresh) {
+      await api('GET', `/files/${id}`); // refresh through the normal API flow
+      res = await fetch(`${API}/files/${id}/content`, { headers: { Authorization: `Bearer ${state.token}` } });
+    }
+    if (!res.ok) throw new Error('تعذر تنزيل الملف');
+    const objectUrl = URL.createObjectURL(await res.blob());
+    try {
+      const a = document.createElement('a'); a.href = objectUrl; a.download = file.original_name || 'evidence'; a.click();
+    } finally { setTimeout(() => URL.revokeObjectURL(objectUrl), 60000); }
+  } else {
+    if (url.protocol !== 'https:') throw new Error('رابط الملف غير آمن');
+    const a = document.createElement('a'); a.href = url.href; a.target = '_blank'; a.rel = 'noopener noreferrer'; a.click();
+  }
 }
 
 async function vNotifications(v) {

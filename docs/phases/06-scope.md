@@ -233,10 +233,17 @@ proven. Local SQLite follow-up: 342 passed, two skipped. CI run 46730663670 at
 `e387397` passed all four jobs: SQLite/parity, real PostgreSQL 16, Flutter
 analysis/tests/live backend/APK, and Docker.
 
-**Acceptance review gap:** the web admin dispute view treats the unwrapped list as
-`d.data`, and its sole button starts review rather than showing evidence/history or
-resolving the dispute. The backend and directly opened mobile/API flows are tested,
-but this admin workflow has not been accepted; it needs repair and UI-level tests.
+**Admin dispute follow-up:** the admin queue now reads the correct API envelope,
+uses server pagination and status filtering, and opens details with evidence and
+append-only history. Super-admins can start review or resolve/reject with a required
+reason and confirmation; terminal disputes show no action. API authorization remains
+authoritative. Local private files download through an authenticated content request;
+external signed links do not receive the bearer token. Failed decisions retain the
+reason. Existing unpaginated API consumers keep the former response shape and limit.
+Node UI-handler tests exercise the actual view code using a simulated DOM/API, and
+HTTP tests cover pagination, filtering and authorization; this is not a real browser
+or physical-device test. Full local SQLite: 348 passed, two PostgreSQL-only skipped;
+CI on this change is pending. Phase 6 acceptance remains a broader review.
 
 CI run 46687127201 at `e5d3feb` passed all four jobs including Flutter analysis,
 widget tests, debug APK, SQLite, real PostgreSQL and Docker. The disposable real

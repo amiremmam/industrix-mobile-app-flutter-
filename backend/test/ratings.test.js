@@ -454,3 +454,21 @@ test('dispute evidence files are readable by opening-company members and admins 
   db.run('DELETE FROM company_members WHERE company_id = ? AND user_id = ?', [A.buyer.companyId, memberId]);
   assert.equal(await check(member.token), 403, 'revoked membership removes access');
 });
+
+test('admin dispute queue paginates and filters without hiding older records', async () => {
+  const first = await call('GET', '/admin/disputes?page=1&limit=1', null, A.admin.token);
+  const second = await call('GET', '/admin/disputes?page=2&limit=1', null, A.admin.token);
+  assert.equal(first.status, 200); assert.equal(second.status, 200);
+  assert.ok(Number(first.json.total) >= 2);
+  assert.equal(first.json.data.length, 1); assert.equal(second.json.data.length, 1);
+  assert.ok(Number(first.json.data[0].id) > Number(second.json.data[0].id));
+  const closed = await call('GET', '/admin/disputes?status=resolved&page=1&limit=100', null, A.admin.token);
+  assert.equal(closed.status, 200); assert.ok(closed.json.data.length > 0);
+  assert.ok(closed.json.data.every((row) => row.status === 'resolved'));
+  const invalid = await call('GET', '/admin/disputes?status=invalid&page=1', null, A.admin.token);
+  assert.equal(invalid.status, 400);
+  const denied = await call('GET', '/admin/disputes?page=1', null, A.outsider.token);
+  assert.equal(denied.status, 403);
+  const legacy = await call('GET', '/admin/disputes', null, A.admin.token);
+  assert.equal(legacy.status, 200); assert.ok(Array.isArray(legacy.json.data));
+});

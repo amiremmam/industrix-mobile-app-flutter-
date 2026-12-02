@@ -11,7 +11,7 @@
 const express = require('express');
 const { z } = require('zod');
 const { authRequired, requirePermission } = require('../auth');
-const { validate } = require('../validation');
+const { validate, pagination, paged } = require('../validation');
 const ratings = require('../ratings');
 
 const router = express.Router();
@@ -96,10 +96,19 @@ router.patch('/disputes/:id/status', authRequired, validate(statusSchema), (req,
 router.get('/admin/disputes', authRequired, requirePermission('reports.view'), (req, res, next) => {
   try {
     const status = req.query.status;
-    const rows = status
-      ? require('../db').query('SELECT * FROM disputes WHERE status = ? ORDER BY id DESC LIMIT 200', [String(status)])
-      : require('../db').query('SELECT * FROM disputes ORDER BY id DESC LIMIT 200');
-    res.json({ data: rows });
+    if (status && !ratings.DISPUTE_STATUSES.includes(status)) throw require('../errors').badRequest('Invalid dispute status');
+    const db = require('../db');
+    const where = status ? ' WHERE status = ?' : '';
+    const args = status ? [status] : [];
+    // Preserve the historical response for existing consumers; the admin UI opts
+    // into pagination, so older disputes are never silently hidden by a fixed cap.
+    if (req.query.page === undefined && req.query.limit === undefined) {
+      return res.json({ data: db.query(`SELECT * FROM disputes${where} ORDER BY id DESC LIMIT 200`, args) });
+    }
+    const { page, limit, offset } = pagination(req);
+    const total = Number(db.get(`SELECT COUNT(*) AS c FROM disputes${where}`, args).c);
+    const rows = db.query(`SELECT * FROM disputes${where} ORDER BY id DESC LIMIT ? OFFSET ?`, [...args, limit, offset]);
+    return paged(res, rows, total, page, limit);
   } catch (e) { next(e); }
 });
 
